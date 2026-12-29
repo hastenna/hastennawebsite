@@ -416,8 +416,37 @@
         scrollbar-color: var(--border-red) transparent;
       }
       .panel h2 {
+        display: flex;
+        align-items: center;
+        gap: 10px;
         font-size: 0.88rem;
         margin-bottom: 12px;
+        padding-bottom: 0;
+        border-bottom: 0;
+        text-align: center;
+        white-space: nowrap;
+      }
+      /* Rules either side of the title, fading to nothing at the panel edge */
+      .panel h2::before,
+      .panel h2::after {
+        content: '';
+        flex: 1;
+        height: 1px;
+        min-width: 12px;
+        background: linear-gradient(
+          to left,
+          rgba(255, 26, 26, 0.55) 0%,
+          rgba(255, 26, 26, 0.45) 50%,
+          rgba(255, 26, 26, 0) 100%
+        );
+      }
+      .panel h2::after {
+        background: linear-gradient(
+          to right,
+          rgba(255, 26, 26, 0.55) 0%,
+          rgba(255, 26, 26, 0.45) 50%,
+          rgba(255, 26, 26, 0) 100%
+        );
       }
 
       /* ===== Ship panel: cookie-clicker layout ===== */
@@ -591,10 +620,94 @@
         color: var(--neon-red);
       }
       .installed-count {
-        margin-top: 10px;
+        margin-top: auto; /* pinned to the bottom of the panel */
+        padding-top: 10px;
         font-size: 0.66rem;
         color: var(--text-muted);
         text-align: center;
+      }
+
+      /* ===== Hypermode: scout ships, badge, and pulsing borders ===== */
+      .mini-ship {
+        position: fixed;
+        z-index: 45;
+        width: 62px;
+        height: 62px;
+        padding: 0;
+        background: none;
+        border: 0;
+        cursor: pointer;
+        border-radius: 50%;
+        filter: drop-shadow(0 0 14px var(--neon-glow));
+        -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
+      }
+      .mini-ship img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        transition: transform 0.12s ease;
+      }
+      .mini-ship:hover img {
+        transform: scale(1.12);
+      }
+      .mini-ship.pop img {
+        animation: mini-in 0.35s ease-out;
+      }
+      .mini-ship.leaving {
+        opacity: 0;
+        transition: opacity 0.35s ease;
+      }
+      @keyframes mini-in {
+        from {
+          transform: scale(0.2);
+          opacity: 0;
+        }
+        to {
+          transform: scale(1);
+          opacity: 1;
+        }
+      }
+      #hyper-badge {
+        position: fixed;
+        top: 14px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 35;
+        padding: 6px 14px;
+        background: rgba(0, 0, 0, 0.82);
+        border: 1px solid var(--neon-red);
+        color: var(--neon-red);
+        font-size: 0.75rem;
+        letter-spacing: 2px;
+        text-shadow: 0 0 8px var(--neon-glow);
+        box-shadow: 0 0 16px rgba(255, 26, 26, 0.4);
+        opacity: 0;
+        transition: opacity 0.2s ease;
+        pointer-events: none;
+        white-space: nowrap;
+      }
+      #hyper-badge.show {
+        opacity: 1;
+      }
+      /* Box borders pulse brighter and back while hypermode runs */
+      body.hyper .panel {
+        animation: hyper-pulse 1s ease-in-out infinite;
+      }
+      @keyframes hyper-pulse {
+        0%,
+        100% {
+          border-color: var(--border-red);
+          box-shadow:
+            0 0 20px rgba(0, 0, 0, 0.9),
+            inset 0 0 12px rgba(255, 26, 26, 0.12);
+        }
+        50% {
+          border-color: var(--neon-red);
+          box-shadow:
+            0 0 26px var(--neon-glow),
+            inset 0 0 24px rgba(255, 26, 26, 0.34);
+        }
       }
 
       @media (max-width: 1000px) {
@@ -640,6 +753,7 @@
       <span class="save-status" id="save-status" aria-live="polite">Autosave enabled</span>
       <button class="hud-toggle" id="toggle-hud-btn" type="button">Hide HUD</button>
     </div>
+    <div id="hyper-badge" aria-live="polite"></div>
     <main id="game-wrapper">
       <div class="game-grid">
         <section class="panel ship-panel">
@@ -816,6 +930,29 @@
         'manual signals',
       );
 
+      // Clicker upgrades: cheap and available almost immediately, so tapping scales
+      for (const [id, name, per, goal, cost] of [
+        ['click1', 'Reinforced Tap', 1, 5, 40],
+        ['click2', 'Servo Grip', 2, 25, 500],
+        ['click3', 'Pulse Gauntlet', 3, 60, 5e3],
+        ['click4', 'Rail Trigger', 5, 120, 4e4],
+        ['click5', 'Signal Hammer', 10, 240, 3e5],
+        ['click6', 'Overdrive Tap', 25, 450, 2e6],
+        ['click7', 'Singularity Tap', 60, 800, 2e7],
+        ['click8', 'Hand of the Array', 150, 1400, 2e8],
+      ]) {
+        addUpgrade(
+          id,
+          name,
+          `+${per} signal${per === 1 ? '' : 's'} per click`,
+          goal,
+          cost,
+          { click: per },
+          taps,
+          'clicks',
+        );
+      }
+
       /* ===== Speed milestones (AdVenture Capitalist style) ===== */
       // Each time a module reaches one of these unit counts, its production speed doubles
       const SPEED_MILESTONES = [10, 25, 50, 100, 200, 300, 400, 500];
@@ -853,6 +990,10 @@
           if (e.swarm) power *= 1 + e.swarm * Math.floor(totalModules() / 10);
         }
         return power;
+      }
+      // Signals earned per manual click: base 1 plus every click upgrade owned
+      function clickPower() {
+        return activeEffects().reduce((value, e) => value + (e.click ?? 0), 1);
       }
       function getSignalsPerSecond() {
         return Object.entries(state.items).reduce(
@@ -970,12 +1111,16 @@
         cost: '<path d="M14 3L4 14"/><circle cx="5.5" cy="5.5" r="1.7"/><circle cx="12.5" cy="12" r="1.7"/>',
         // Linked nodes: one module feeding another
         mesh: '<circle cx="3.5" cy="13" r="1.7"/><circle cx="9" cy="3.5" r="1.7"/><circle cx="14.5" cy="13" r="1.7"/><path d="M4.7 11.5l3.4-6M11 5.4l2.4 6"/>',
+        // Ripples from a tap: manual clicking
+        tap: '<circle cx="9" cy="13.2" r="1.5"/><path d="M5.6 9.6a5 5 0 0 1 6.8 0"/><path d="M3.2 6.9a8.6 8.6 0 0 1 11.6 0"/>',
         // Clustered dots: many modules at once
         swarm:
           '<circle cx="4" cy="4.5" r="1.4"/><circle cx="9" cy="4.5" r="1.4"/><circle cx="14" cy="4.5" r="1.4"/><circle cx="4" cy="10.5" r="1.4"/><circle cx="9" cy="10.5" r="1.4"/><circle cx="14" cy="10.5" r="1.4"/>',
       };
       function upgradeIcon(effect) {
-        const kind = effect.speed
+        const kind = effect.click
+          ? 'tap'
+          : effect.speed
           ? 'speed'
           : effect.discount
             ? 'cost'
@@ -991,9 +1136,40 @@
       upgradePopup.id = 'upgrade-popup';
       document.body.append(upgradePopup);
 
+      let popupFrame = 0;
+      // Lerp the popup up into place: quick off the mark, slowing as it settles (~1s).
+      // The lerp is time-based, so it takes the same time at any frame rate.
+      function animatePopupIn() {
+        cancelAnimationFrame(popupFrame);
+        let offset = 18;
+        let fade = 0;
+        let last = 0;
+        const TAU = 0.26; // ~1s to settle
+        const step = (now) => {
+          if (!last) last = now;
+          const dt = Math.min(500, now - last) / 1000;
+          last = now;
+          const k = 1 - Math.exp(-dt / TAU);
+          offset += (0 - offset) * k;
+          fade += (1 - fade) * k;
+          if (offset <= 0.4) {
+            upgradePopup.style.transform = 'translateY(0)';
+            upgradePopup.style.opacity = '1';
+            return;
+          }
+          upgradePopup.style.transform = `translateY(${offset.toFixed(2)}px)`;
+          upgradePopup.style.opacity = fade.toFixed(3);
+          popupFrame = requestAnimationFrame(step);
+        };
+        popupFrame = requestAnimationFrame(step);
+      }
+
       function showUpgradePopup(upgrade, tile) {
         const affordable = state.signals >= upgrade.cost;
         upgradePopup.innerHTML = `<h4>${upgrade.name}</h4><p>${upgrade.desc}</p><div class="up-cost">Cost: ${format(upgrade.cost)}</div><div class="up-hint">${affordable ? 'Click to buy' : 'Not enough signals'}</div>`;
+        // Measure before revealing, so the popup is placed without a jump
+        upgradePopup.style.opacity = '0';
+        upgradePopup.style.transform = 'translateY(18px)';
         upgradePopup.classList.add('show');
         const box = tile.getBoundingClientRect();
         const w = upgradePopup.offsetWidth;
@@ -1003,9 +1179,13 @@
         const top = Math.max(8, Math.min(box.top + box.height / 2 - ht / 2, window.innerHeight - ht - 8));
         upgradePopup.style.left = `${left}px`;
         upgradePopup.style.top = `${top}px`;
+        animatePopupIn();
       }
       function hideUpgradePopup() {
+        cancelAnimationFrame(popupFrame);
         upgradePopup.classList.remove('show');
+        upgradePopup.style.opacity = '';
+        upgradePopup.style.transform = '';
       }
 
       let upgradeSignature = '';
@@ -1060,6 +1240,10 @@
           count.length > 14 ? '1.5rem' : count.length > 10 ? '2rem' : 'clamp(2rem, 3vw, 2.8rem)';
         const sps = getSignalsPerSecond();
         byId('sps-display').textContent = `SPS: ${sps < 100 ? +sps.toFixed(1) : format(sps)}`;
+        if (hyperUntil) {
+          if (Date.now() >= hyperUntil) endHyper();
+          else byId('hyper-badge').textContent = `HYPERMODE ${((hyperUntil - Date.now()) / 1000).toFixed(1)}s`;
+        }
         const nameField = byId('ship-name');
         if (document.activeElement !== nameField) nameField.value = state.shipName || '';
         updateShop();
@@ -1115,11 +1299,11 @@
         state.shipName = event.target.value.slice(0, 28);
       });
       byId('ship-name').addEventListener('change', saveGame);
-      const CLICK_VALUE = 1;
+
 
       // A "+x" that drifts up from the click point and fades, like a damage number
-      function showFloatingNumber(x, y) {
-        const number = createElement('span', 'float-number', `+${format(CLICK_VALUE)}`);
+      function showFloatingNumber(x, y, amount = clickPower()) {
+        const number = createElement('span', 'float-number', `+${format(amount)}`);
         number.setAttribute('aria-hidden', 'true');
         number.style.left = `${x}px`;
         number.style.top = `${y}px`;
@@ -1143,9 +1327,68 @@
         );
       }
 
+      const HYPER_MS = 10000;
+      let hyperUntil = 0;
+      const hyperActive = () => hyperUntil > Date.now();
+
+      function activateHyper() {
+        hyperUntil = Date.now() + HYPER_MS;
+        document.body.classList.add('hyper');
+        byId('hyper-badge').classList.add('show');
+      }
+      function endHyper() {
+        hyperUntil = 0;
+        document.body.classList.remove('hyper');
+        byId('hyper-badge').classList.remove('show');
+      }
+
+      // A scout ship drifts in now and then; catching one starts hypermode
+      function spawnMiniShip() {
+        const ship = document.createElement('button');
+        ship.type = 'button';
+        ship.className = 'mini-ship pop';
+        ship.setAttribute('aria-label', 'Catch the scout ship for hypermode');
+        const art = document.createElement('img');
+        art.src = 'Spaceship.jpg';
+        art.alt = '';
+        art.draggable = false;
+        ship.append(art);
+        ship.style.left = `${8 + Math.random() * 84}%`;
+        ship.style.top = `${15 + Math.random() * 70}%`;
+        const drift = ship.animate(
+          [
+            { transform: 'translate(0, 0) rotate(-5deg)' },
+            { transform: 'translate(34px, -26px) rotate(5deg)' },
+            { transform: 'translate(-28px, 22px) rotate(-4deg)' },
+          ],
+          { duration: 9000, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' },
+        );
+        ship.addEventListener('click', () => {
+          drift.cancel();
+          ship.remove();
+          activateHyper();
+        });
+        document.body.append(ship);
+        setTimeout(() => {
+          if (!ship.isConnected) return;
+          drift.cancel();
+          ship.classList.add('leaving');
+          setTimeout(() => ship.remove(), 380);
+        }, 9000);
+      }
+      function scheduleMiniShip(delay) {
+        setTimeout(() => {
+          spawnMiniShip();
+          scheduleMiniShip(20000 + Math.random() * 25000);
+        }, delay);
+      }
+
       byId('click-btn').addEventListener('click', (event) => {
         state.taps++;
-        earn(CLICK_VALUE);
+        // Hypermode makes each click worth a random 10x to 1000x
+        const mult = hyperActive() ? Math.floor(10 + Math.random() * 991) : 1;
+        const gain = clickPower() * mult;
+        earn(gain);
         updateUI();
         // Keyboard "clicks" have no pointer position, so use the middle of the ship
         const box = event.currentTarget.getBoundingClientRect();
@@ -1153,6 +1396,7 @@
         showFloatingNumber(
           fromKeyboard ? box.left + box.width / 2 : event.clientX,
           fromKeyboard ? box.top + box.height / 2 : event.clientY,
+          gain,
         );
         squashShip();
       });
@@ -1188,6 +1432,7 @@
       window.addEventListener('beforeunload', saveGame);
 
       animateBackground();
+      scheduleMiniShip(12000);
       loadGame();
       renderShop();
       updateUI();
