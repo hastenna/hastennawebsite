@@ -278,12 +278,6 @@
         clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%);
         overflow: hidden;
         white-space: nowrap;
-        /* 1px red outline on every edge, including the arrow diagonals */
-        filter:
-          drop-shadow(1px 0 0 rgba(255, 26, 26, 0.9))
-          drop-shadow(-1px 0 0 rgba(255, 26, 26, 0.9))
-          drop-shadow(0 1px 0 rgba(255, 26, 26, 0.9))
-          drop-shadow(0 -1px 0 rgba(255, 26, 26, 0.9));
       }
       .shop-rate-fill {
         position: absolute;
@@ -399,12 +393,6 @@
       .shop-item.locked .shop-rate {
         background: rgba(20, 20, 20, 0.95);
         color: #998888;
-        clip-path: none;
-        filter:
-          drop-shadow(1px 0 0 #444)
-          drop-shadow(-1px 0 0 #444)
-          drop-shadow(0 1px 0 #444)
-          drop-shadow(0 -1px 0 #444);
       }
       .shop-item.locked .shop-rate-fill {
         display: none;
@@ -1037,6 +1025,15 @@
       window.addEventListener('resize', () => {
         mouseX = window.innerWidth / 2;
         mouseY = window.innerHeight / 2;
+        // Keep bouncing scout ships on-screen after resize
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        for (const s of miniShips) {
+          if (s.x > w - s.size) s.x = Math.max(0, w - s.size);
+          if (s.y > h - s.size) s.y = Math.max(0, h - s.size);
+          s.el.style.left = `${s.x.toFixed(1)}px`;
+          s.el.style.top = `${s.y.toFixed(1)}px`;
+        }
       });
 
       function animateBackground() {
@@ -1079,7 +1076,7 @@
           reactor: createModule('Null Reactor', 3.2e6, 52000, 1), // 52k SPS
           gateway: createModule('Crimson Gateway', 2.0e7, 260000, 1), // 260k SPS
           singularity: createModule('Signal Singularity', 1.4e8, 1.4e6, 1), // 1.4M SPS
-          uplink: createModule('Absolute Uplink', 1.1e9, 9e6, 1), // 9M SPS
+          uplink: createModule('HastennA Uplink', 1.1e9, 9e6, 1), // 9M SPS
           // Final unlock — absurd cost, absurd output
           omega: createModule('Redline Omega', 5e13, 8e9, 1), // 8B SPS
         },
@@ -1188,6 +1185,29 @@
           { click: per },
           taps,
           'clicks',
+        );
+      }
+
+      // Hypermode auto-click upgrades (base is 10 CPS while hyper is active)
+      for (const [id, name, per, goal, cost] of [
+        ['hyper1', 'Scout Link', 1, 1e4, 5e3],
+        ['hyper2', 'Pulse Relay', 2, 5e5, 2e5],
+        ['hyper3', 'Burst Node', 1, 2e6, 8e5],
+        ['hyper4', 'Cascade Array', 3, 1e7, 4e6],
+        ['hyper5', 'Overdrive Mesh', 2, 5e7, 2e7],
+        ['hyper6', 'Signal Swarm', 1, 2e8, 1e8],
+        ['hyper7', 'Hyper Lattice', 3, 1e9, 5e8],
+        ['hyper8', 'Redline Protocol', 2, 5e9, 2e9],
+      ]) {
+        addUpgrade(
+          id,
+          name,
+          `Hypermode auto-click +${per} CPS`,
+          goal,
+          cost,
+          { hyperCps: per },
+          lifetime,
+          'lifetime signals',
         );
       }
 
@@ -1307,6 +1327,10 @@
       // Signals earned per manual click: base 1 plus every click upgrade owned
       function clickPower() {
         return activeEffects().reduce((value, e) => value + (e.click ?? 0), 1);
+      }
+      // Auto-clicks per second while hypermode is active (base 10 + upgrades)
+      function getHyperAutoCps() {
+        return 10 + activeEffects().reduce((sum, e) => sum + (e.hyperCps ?? 0), 0);
       }
       function getSignalsPerSecond() {
         return Object.entries(state.items).reduce(
@@ -1901,7 +1925,7 @@
         if (hyperUntil) {
           if (Date.now() >= hyperUntil) endHyper();
           else
-            byId('hyper-badge').textContent = `HYPERMODE ×${hyperMult} · ${((hyperUntil - Date.now()) / 1000).toFixed(1)}s`;
+            byId('hyper-badge').textContent = `HYPERMODE ×${hyperMult} · ${getHyperAutoCps()} CPS · ${((hyperUntil - Date.now()) / 1000).toFixed(1)}s`;
         }
         const nameField = byId('ship-name');
         if (document.activeElement !== nameField) nameField.value = state.shipName || '';
@@ -1982,6 +2006,7 @@
       let hyperUntil = 0;
       let hyperMult = 1;
       const hyperActive = () => hyperUntil > Date.now();
+      const miniShips = []; // persistent scout ships that bounce and bank up
 
       // Multiplier scales with lifetime signals so early game stays around 10x max
       function pickHyperMult() {
@@ -2011,7 +2036,8 @@
         byId('hyper-badge').classList.remove('show');
       }
 
-      // A scout ship drifts in now and then; catching one starts hypermode
+      // A scout ship drifts in now and then; catching one starts hypermode.
+      // Ships persist and bank up, bouncing around the screen edges like a DVD screensaver.
       function spawnMiniShip() {
         const ship = document.createElement('button');
         ship.type = 'button';
@@ -2022,28 +2048,58 @@
         art.alt = '';
         art.draggable = false;
         ship.append(art);
-        ship.style.left = `${8 + Math.random() * 84}%`;
-        ship.style.top = `${15 + Math.random() * 70}%`;
-        const drift = ship.animate(
-          [
-            { transform: 'translate(0, 0) rotate(-5deg)' },
-            { transform: 'translate(34px, -26px) rotate(5deg)' },
-            { transform: 'translate(-28px, 22px) rotate(-4deg)' },
-          ],
-          { duration: 9000, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' },
-        );
+
+        const size = 62;
+        const margin = 24;
+        const x = margin + Math.random() * Math.max(0, window.innerWidth - size - margin * 2);
+        const y = margin + Math.random() * Math.max(0, window.innerHeight - size - margin * 2);
+        ship.style.left = `${x}px`;
+        ship.style.top = `${y}px`;
+
+        // Random velocity (pixels per second), classic screensaver style
+        const speed = 50 + Math.random() * 90;
+        const angle = Math.random() * Math.PI * 2;
+        const vx = Math.cos(angle) * speed;
+        const vy = Math.sin(angle) * speed;
+
+        const entry = { el: ship, x, y, vx, vy, size };
+        miniShips.push(entry);
+
         ship.addEventListener('click', () => {
-          drift.cancel();
+          const idx = miniShips.indexOf(entry);
+          if (idx !== -1) miniShips.splice(idx, 1);
           ship.remove();
           activateHyper();
         });
+
         document.body.append(ship);
-        setTimeout(() => {
-          if (!ship.isConnected) return;
-          drift.cancel();
-          ship.classList.add('leaving');
-          setTimeout(() => ship.remove(), 380);
-        }, 9000);
+      }
+
+      function updateMiniShips(deltaMs) {
+        if (miniShips.length === 0) return;
+        const dt = Math.min(deltaMs / 1000, 0.1); // clamp big jumps
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        for (const s of miniShips) {
+          s.x += s.vx * dt;
+          s.y += s.vy * dt;
+          if (s.x <= 0) {
+            s.x = 0;
+            s.vx = Math.abs(s.vx);
+          } else if (s.x >= w - s.size) {
+            s.x = w - s.size;
+            s.vx = -Math.abs(s.vx);
+          }
+          if (s.y <= 0) {
+            s.y = 0;
+            s.vy = Math.abs(s.vy);
+          } else if (s.y >= h - s.size) {
+            s.y = h - s.size;
+            s.vy = -Math.abs(s.vy);
+          }
+          s.el.style.left = `${s.x.toFixed(1)}px`;
+          s.el.style.top = `${s.y.toFixed(1)}px`;
+        }
       }
       function scheduleMiniShip(delay) {
         setTimeout(() => {
@@ -2121,11 +2177,44 @@
 
       let previousFrame = performance.now();
       let lastUiRefresh = 0;
+      let nextHyperClick = 0;
       function gameLoop(now) {
         // Cap a single step so a long background tab doesn't soft-lock
         const delta = Math.min(now - previousFrame, 60 * 60 * 1000);
         previousFrame = now;
         if (delta > 0) advanceGame(delta);
+
+        // Hypermode auto-click — fixed interval so it is consistent
+        if (hyperActive()) {
+          const cps = getHyperAutoCps();
+          const interval = 1000 / Math.max(1, cps);
+          if (nextHyperClick === 0) nextHyperClick = now;
+          // Fire every due click (handles lag by catching up a few, but not dozens)
+          let fired = 0;
+          while (now >= nextHyperClick && fired < 8) {
+            nextHyperClick += interval;
+            fired++;
+            const mult = hyperMult;
+            const gain = clickPower() * mult;
+            earn(gain);
+            // Always show a floating number so it feels responsive
+            const ship = byId('ship-image');
+            if (ship) {
+              const box = ship.getBoundingClientRect();
+              showFloatingNumber(
+                box.left + box.width * (0.25 + Math.random() * 0.5),
+                box.top + box.height * (0.25 + Math.random() * 0.5),
+                gain,
+              );
+            }
+          }
+          if (fired > 0) updateUI();
+        } else {
+          nextHyperClick = 0;
+        }
+
+        // Persistent bouncing scout ships
+        updateMiniShips(delta);
 
         // Progress fills track the sim every frame for smoothness
         updateProgressBars(now);
@@ -2154,8 +2243,8 @@
       window.addEventListener('beforeunload', saveGame);
 
       animateBackground();
-      // First scout appears after 5 minutes, then every 5 minutes
-      scheduleMiniShip(5 * 60 * 1000);
+      // First scout appears quickly so bouncing is visible; then every 5 minutes
+      scheduleMiniShip(3000);
       loadGame();
       wireTradeBar();
       renderShop();
