@@ -250,6 +250,28 @@
         box-shadow: none;
         transition: width 0.06s linear;
       }
+      /* Fast modules: the bar is solid, so drifting diagonal stripes show its rhythm */
+      .shop-item.fast::before {
+        background-image: repeating-linear-gradient(
+          135deg,
+          rgba(255, 255, 255, 0.11) 0 7px,
+          rgba(255, 255, 255, 0) 7px 18px
+        );
+        animation: stripe-drift var(--stripe-ms, 600ms) linear infinite;
+      }
+      @keyframes stripe-drift {
+        from {
+          background-position: 0 0;
+        }
+        to {
+          background-position: 25.4558px 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .shop-item.fast::before {
+          animation: none;
+        }
+      }
       .item-info {
         min-width: 0;
       }
@@ -733,8 +755,15 @@
               : `every ${+(cycle / 1000).toFixed(2)} sec`;
           const next = nextMilestone(item);
           const goal = next ? `2x speed at ${next} (${next - item.owned} more)` : 'Top speed';
+          // Solid bars get drifting stripes, faster modules get faster stripes
+          const row = byId(`shop-${key}`);
+          const fast = item.owned > 0 && cycle < 400;
+          row.classList.toggle('fast', fast);
+          if (fast) {
+            row.style.setProperty('--stripe-ms', `${Math.round(Math.max(110, Math.min(1400, cycle * 1.6)))}ms`);
+          }
           fillRow(
-            byId(`shop-${key}`),
+            row,
             `${item.name} [${item.owned}]`,
             `Emits ${format(getPower(key))} signals ${timing}`,
             `Speed x${speedMultiplier(item)} · ${goal}`,
