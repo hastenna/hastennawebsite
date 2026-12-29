@@ -537,10 +537,13 @@
 
       /* ===== Upgrades: small icon tiles with a hover popup ===== */
       .upgrade-grid {
+        /* Fill the panel under the title so rise animations travel the full height */
+        flex: 1 1 auto;
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
         gap: 7px;
         align-content: start;
+        overflow-x: hidden;
         overflow-y: auto;
         min-height: 0;
         padding-right: 2px;
@@ -566,20 +569,22 @@
         outline: none;
       }
       .up-tile.poor {
-        opacity: 0.45;
+        opacity: 0.55;
+        color: #6a6a6a;
+        border-color: #3a3a3a;
+        filter: grayscale(1);
+        background: rgba(12, 12, 12, 0.85);
       }
+      .up-tile.poor:hover,
+      .up-tile.poor:focus-visible {
+        color: #888;
+        border-color: #555;
+        box-shadow: none;
+      }
+      /* Entrance is driven in JS so each tile rises from the panel floor.
+         Keep pointer-events on so it can be bought while rising. */
       .up-tile.enter {
-        animation: tile-in 0.34s cubic-bezier(0.2, 0.8, 0.3, 1);
-      }
-      @keyframes tile-in {
-        from {
-          transform: translateY(46px);
-          opacity: 0;
-        }
-        to {
-          transform: translateY(0);
-          opacity: 1;
-        }
+        opacity: 0;
       }
       .up-pop {
         position: fixed;
@@ -591,7 +596,6 @@
         box-shadow: 0 0 18px rgba(0, 0, 0, 0.9);
         opacity: 0;
         visibility: hidden;
-        transition: opacity 0.12s;
         pointer-events: none;
       }
       .up-pop.show {
@@ -833,17 +837,20 @@
         lastSavedAt: Date.now(),
         items: {
           // key: createModule(name, base cost, signals per cycle, cycle seconds)
-          pulse: createModule('Auto-Pulse', 25, 1, 1),
-          relay: createModule('Sub-Relay', 180, 8, 1),
-          beacon: createModule('Crimson Spire', 1100, 45, 1),
-          crawler: createModule('Signal Crawler', 4200, 90, 4),
-          foundry: createModule('Redline Foundry', 16000, 240, 5),
-          monolith: createModule('Void Array', 7500, 260, 1),
-          satellite: createModule('Ghost Satellite', 240000, 1800, 7),
-          reactor: createModule('Null Reactor', 900000, 5000, 8),
-          gateway: createModule('Crimson Gateway', 3500000, 14000, 9),
-          singularity: createModule('Signal Singularity', 15000000, 42000, 10),
-          uplink: createModule('HastennA Uplink', 75000000, 130000, 12),
+          // Each tier is strictly stronger (SPS) than the last; efficiency drops so you wait a bit
+          pulse: createModule('Auto-Pulse', 15, 1, 1), // 1 SPS
+          relay: createModule('Sub-Relay', 100, 6, 1), // 6 SPS
+          beacon: createModule('Crimson Spire', 600, 28, 1), // 28 SPS
+          crawler: createModule('Signal Crawler', 3200, 120, 1), // 120 SPS
+          foundry: createModule('Redline Foundry', 18000, 550, 1), // 550 SPS
+          monolith: createModule('Void Array', 95000, 2400, 1), // 2.4k SPS
+          satellite: createModule('Ghost Satellite', 550000, 11000, 1), // 11k SPS
+          reactor: createModule('Null Reactor', 3.2e6, 52000, 1), // 52k SPS
+          gateway: createModule('Crimson Gateway', 2.0e7, 260000, 1), // 260k SPS
+          singularity: createModule('Signal Singularity', 1.4e8, 1.4e6, 1), // 1.4M SPS
+          uplink: createModule('HastennA Uplink', 1.1e9, 9e6, 1), // 9M SPS
+          // Final unlock — absurd cost, absurd output
+          omega: createModule('Redline Omega', 5e13, 8e9, 1), // 8B SPS
         },
       };
 
@@ -1080,13 +1087,17 @@
           if (item.owned) percent = cycle < 400 ? 100 : Math.min(100, (item.progress / cycle) * 100);
           const moduleSps = item.owned ? (item.owned * getPower(key) * 1000) / cycle : 0;
           const next = nextMilestone(item);
-          const goal = next ? `x2 speed at ${next}` : 'Top speed';
+          const remaining = next ? next - item.owned : 0;
+          const goal = next ? `x2 speed in ${remaining}` : 'Top speed';
           // Solid bars get drifting stripes, faster modules get faster stripes
           const row = byId(`shop-${key}`);
           const fast = item.owned > 0 && cycle < 400;
           row.classList.toggle('fast', fast);
           if (fast) {
-            row.style.setProperty('--stripe-ms', `${Math.round(Math.max(110, Math.min(1400, cycle * 1.6)))}ms`);
+            row.style.setProperty(
+              '--stripe-ms',
+              `${Math.round(Math.max(110, Math.min(1400, cycle * 1.6)))}ms`,
+            );
           }
           fillRow(
             row,
@@ -1136,40 +1147,11 @@
       upgradePopup.id = 'upgrade-popup';
       document.body.append(upgradePopup);
 
-      let popupFrame = 0;
-      // Lerp the popup up into place: quick off the mark, slowing as it settles (~1s).
-      // The lerp is time-based, so it takes the same time at any frame rate.
-      function animatePopupIn() {
-        cancelAnimationFrame(popupFrame);
-        let offset = 18;
-        let fade = 0;
-        let last = 0;
-        const TAU = 0.26; // ~1s to settle
-        const step = (now) => {
-          if (!last) last = now;
-          const dt = Math.min(500, now - last) / 1000;
-          last = now;
-          const k = 1 - Math.exp(-dt / TAU);
-          offset += (0 - offset) * k;
-          fade += (1 - fade) * k;
-          if (offset <= 0.4) {
-            upgradePopup.style.transform = 'translateY(0)';
-            upgradePopup.style.opacity = '1';
-            return;
-          }
-          upgradePopup.style.transform = `translateY(${offset.toFixed(2)}px)`;
-          upgradePopup.style.opacity = fade.toFixed(3);
-          popupFrame = requestAnimationFrame(step);
-        };
-        popupFrame = requestAnimationFrame(step);
-      }
-
       function showUpgradePopup(upgrade, tile) {
         const affordable = state.signals >= upgrade.cost;
         upgradePopup.innerHTML = `<h4>${upgrade.name}</h4><p>${upgrade.desc}</p><div class="up-cost">Cost: ${format(upgrade.cost)}</div><div class="up-hint">${affordable ? 'Click to buy' : 'Not enough signals'}</div>`;
-        // Measure before revealing, so the popup is placed without a jump
+        // Place and show instantly — no entrance animation on the tooltip
         upgradePopup.style.opacity = '0';
-        upgradePopup.style.transform = 'translateY(18px)';
         upgradePopup.classList.add('show');
         const box = tile.getBoundingClientRect();
         const w = upgradePopup.offsetWidth;
@@ -1179,10 +1161,10 @@
         const top = Math.max(8, Math.min(box.top + box.height / 2 - ht / 2, window.innerHeight - ht - 8));
         upgradePopup.style.left = `${left}px`;
         upgradePopup.style.top = `${top}px`;
-        animatePopupIn();
+        upgradePopup.style.opacity = '1';
+        upgradePopup.style.transform = 'none';
       }
       function hideUpgradePopup() {
-        cancelAnimationFrame(popupFrame);
         upgradePopup.classList.remove('show');
         upgradePopup.style.opacity = '';
         upgradePopup.style.transform = '';
@@ -1201,6 +1183,7 @@
         if (signature !== upgradeSignature) {
           upgradeSignature = signature;
           hideUpgradePopup();
+          const entering = [];
           grid.replaceChildren(
             ...ready.map((u) => {
               const tile = createElement('button', 'up-tile');
@@ -1213,14 +1196,49 @@
               tile.addEventListener('focus', () => showUpgradePopup(u, tile));
               tile.addEventListener('mouseleave', hideUpgradePopup);
               tile.addEventListener('blur', hideUpgradePopup);
-              // Newly unlocked upgrades slide up into their slot
+              // Newly unlocked upgrades rise from the bottom of the panel
               if (!seenUpgrades.has(u.id)) {
                 seenUpgrades.add(u.id);
                 tile.classList.add('enter');
+                entering.push(tile);
               }
               return tile;
             }),
           );
+          // After layout: tiles start at the bottom of the Upgrades panel (or just
+          // below it) and rise the full height into their grid slot
+          if (entering.length) {
+            requestAnimationFrame(() => {
+              // Use the tall upgrade area (title → installed count), not the tile row
+              const panel = grid.closest('.panel') || grid;
+              const area = grid.getBoundingClientRect();
+              const panelBox = panel.getBoundingClientRect();
+              // Start at the bottom of the large Upgrades window (slightly past the edge)
+              const floor = Math.max(area.bottom, panelBox.bottom) + 24;
+              entering.forEach((tile, i) => {
+                const slot = tile.getBoundingClientRect().top;
+                const rise = Math.max(160, floor - slot);
+                tile.style.transform = `translateY(${rise}px)`;
+                tile.style.opacity = '0';
+                tile.animate(
+                  [
+                    { transform: `translateY(${rise}px)`, opacity: 0 },
+                    { transform: 'translateY(0)', opacity: 1 },
+                  ],
+                  {
+                    duration: 3000,
+                    delay: i * 120,
+                    easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                    fill: 'forwards',
+                  },
+                ).onfinish = () => {
+                  tile.classList.remove('enter');
+                  tile.style.opacity = '';
+                  tile.style.transform = '';
+                };
+              });
+            });
+          }
         }
 
         for (const u of ready) {
@@ -1242,7 +1260,8 @@
         byId('sps-display').textContent = `SPS: ${sps < 100 ? +sps.toFixed(1) : format(sps)}`;
         if (hyperUntil) {
           if (Date.now() >= hyperUntil) endHyper();
-          else byId('hyper-badge').textContent = `HYPERMODE ${((hyperUntil - Date.now()) / 1000).toFixed(1)}s`;
+          else
+            byId('hyper-badge').textContent = `HYPERMODE ×${hyperMult} · ${((hyperUntil - Date.now()) / 1000).toFixed(1)}s`;
         }
         const nameField = byId('ship-name');
         if (document.activeElement !== nameField) nameField.value = state.shipName || '';
@@ -1329,15 +1348,33 @@
 
       const HYPER_MS = 10000;
       let hyperUntil = 0;
+      let hyperMult = 1;
       const hyperActive = () => hyperUntil > Date.now();
+
+      // Multiplier scales with lifetime signals so early game stays around 10x max
+      function pickHyperMult() {
+        const t = Math.max(1, state.totalEarned);
+        const stage = Math.log10(t);
+        let maxMult;
+        if (stage < 4) maxMult = 10; // under ~10k
+        else if (stage < 6) maxMult = 25; // under ~1M
+        else if (stage < 8) maxMult = 80; // under ~100M
+        else if (stage < 10) maxMult = 200; // under ~10B
+        else if (stage < 12) maxMult = 500;
+        else maxMult = 1000;
+        const minMult = Math.max(3, Math.floor(maxMult * 0.4));
+        return Math.floor(minMult + Math.random() * (maxMult - minMult + 1));
+      }
 
       function activateHyper() {
         hyperUntil = Date.now() + HYPER_MS;
+        hyperMult = pickHyperMult();
         document.body.classList.add('hyper');
         byId('hyper-badge').classList.add('show');
       }
       function endHyper() {
         hyperUntil = 0;
+        hyperMult = 1;
         document.body.classList.remove('hyper');
         byId('hyper-badge').classList.remove('show');
       }
@@ -1379,14 +1416,14 @@
       function scheduleMiniShip(delay) {
         setTimeout(() => {
           spawnMiniShip();
-          scheduleMiniShip(20000 + Math.random() * 25000);
+          scheduleMiniShip(10 * 60 * 1000 + Math.random() * 20 * 60 * 1000);
         }, delay);
       }
 
       byId('click-btn').addEventListener('click', (event) => {
         state.taps++;
-        // Hypermode makes each click worth a random 10x to 1000x
-        const mult = hyperActive() ? Math.floor(10 + Math.random() * 991) : 1;
+        // Hypermode uses a fixed multiplier chosen when the scout was caught
+        const mult = hyperActive() ? hyperMult : 1;
         const gain = clickPower() * mult;
         earn(gain);
         updateUI();
@@ -1432,7 +1469,7 @@
       window.addEventListener('beforeunload', saveGame);
 
       animateBackground();
-      scheduleMiniShip(12000);
+      scheduleMiniShip(10 * 60 * 1000 + Math.random() * 20 * 60 * 1000);
       loadGame();
       renderShop();
       updateUI();
