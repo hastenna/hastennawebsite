@@ -259,7 +259,7 @@
         z-index: -1;
         top: 0;
         bottom: 0;
-        left: 0;
+        left: -26px;
         right: -26px;
         pointer-events: none;
         background-image: repeating-linear-gradient(
@@ -267,16 +267,8 @@
           rgba(255, 255, 255, 0.11) 0 7px,
           rgba(255, 255, 255, 0) 7px 18px
         );
-        will-change: transform;
-        animation: stripe-drift var(--stripe-ms, 600ms) linear infinite;
-      }
-      @keyframes stripe-drift {
-        from {
-          transform: translateX(0);
-        }
-        to {
-          transform: translateX(-25.4558px);
-        }
+        /* Moved from JavaScript every frame, so the stripes always animate */
+        transform: translateX(var(--stripe-shift, 0px));
       }
       .item-info {
         min-width: 0;
@@ -927,6 +919,20 @@
       }
       setInterval(() => tick(60 * 60 * 1000), 100);
       setInterval(saveGame, 5000);
+
+      // Fast modules: slide their stripe overlay sideways, one stripe cycle per loop
+      const STRIPE_SHIFT = 25.4558; // one repeat of the 18px diagonal pattern
+      function animateStripes(now) {
+        for (const [key, item] of Object.entries(state.items)) {
+          const row = byId(`shop-${key}`);
+          if (!row || !row.classList.contains('fast')) continue;
+          const dur = Number.parseFloat(row.style.getPropertyValue('--stripe-ms')) || 600;
+          const phase = ((now % dur) / dur) * STRIPE_SHIFT; // positive: stripes travel right
+          row.style.setProperty('--stripe-shift', `${phase.toFixed(2)}px`);
+        }
+        requestAnimationFrame(animateStripes);
+      }
+      requestAnimationFrame(animateStripes);
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden) tick(MONTH_MS);
         saveGame();
