@@ -89,35 +89,6 @@
         z-index: 7;
       }
 
-      /* ===== HUD toggle ===== */
-      .top-bar {
-        position: fixed;
-        top: 14px;
-        right: 18px;
-        z-index: 30;
-        display: flex;
-        align-items: center;
-        gap: 12px;
-      }
-      .hud-toggle {
-        background: rgba(0, 0, 0, 0.75);
-        color: var(--neon-red);
-        border: 1px solid var(--border-red);
-        padding: 8px 14px;
-        font: inherit;
-        font-size: 0.8rem;
-        text-transform: uppercase;
-        letter-spacing: 2px;
-        cursor: pointer;
-        box-shadow: 0 0 10px rgba(255, 26, 26, 0.2);
-        transition: all 0.2s;
-      }
-      .hud-toggle:hover {
-        background: var(--neon-red);
-        color: #000;
-        box-shadow: 0 0 16px var(--neon-glow);
-      }
-
       /* ===== Layout and panels ===== */
       #game-wrapper {
         position: relative;
@@ -126,12 +97,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        padding: 64px 20px 32px;
-        transition: opacity 0.3s ease;
-      }
-      #game-wrapper.hidden {
-        opacity: 0;
-        pointer-events: none;
+        padding: 10px;
       }
       .game-grid {
         width: 100%;
@@ -226,7 +192,7 @@
           0 0 10px var(--neon-red);
       }
 
-      /* ===== Shop rows and progress bar ===== */
+      /* ===== Shop cards: Adventure Capitalist-style arrow progress bars ===== */
       #shop-list {
         display: block;
       }
@@ -234,90 +200,205 @@
         position: relative;
         isolation: isolate;
         overflow: hidden;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 12px;
+        display: grid;
+        grid-template-columns: 72px minmax(0, 1fr);
+        grid-template-rows: auto auto;
+        column-gap: 8px;
+        row-gap: 5px;
         min-height: 0;
-        padding: 12px;
-        margin-bottom: 10px;
+        padding: 8px;
+        margin-bottom: 8px;
         background: rgba(0, 0, 0, 0.65);
         border: 1px solid rgba(255, 26, 26, 0.25);
-        box-shadow: none;
       }
-      .shop-item::before {
-        content: '';
+      .shop-icon-col {
+        grid-row: 1 / span 2;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        z-index: 1;
+      }
+      .shop-icon-wrap {
+        position: relative;
+        width: 56px;
+        height: 56px;
+      }
+      .shop-icon-wrap canvas {
+        width: 56px;
+        height: 56px;
+        image-rendering: pixelated;
+        image-rendering: crisp-edges;
+        border-radius: 50%;
+        border: 2px solid rgba(255, 26, 26, 0.5);
+        box-shadow: 0 0 10px rgba(255, 26, 26, 0.25);
+        background: #0a0a0c;
+      }
+      .shop-owned {
         position: absolute;
-        z-index: -1;
-        inset: 0 auto 0 0;
+        left: 50%;
+        bottom: -2px;
+        transform: translateX(-50%);
+        min-width: 70%;
+        padding: 1px 5px;
+        font-size: 0.58rem;
+        font-weight: bold;
+        color: #fff;
+        text-align: center;
+        background: rgba(0, 0, 0, 0.85);
+        border: 1px solid rgba(255, 26, 26, 0.45);
+        border-radius: 999px;
+        white-space: nowrap;
+        letter-spacing: 0.3px;
+      }
+      .shop-body {
+        z-index: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      /* Arrow-shaped rate bar — solid red fill + light diagonal stripes when fast */
+      .shop-rate {
+        position: relative;
+        height: 26px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 18px 0 10px;
+        color: #fff;
+        font-size: 0.72rem;
+        font-weight: bold;
+        letter-spacing: 0.3px;
+        background: rgba(18, 8, 8, 0.95);
+        border: 1px solid rgba(255, 26, 26, 0.4);
+        clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%);
+        overflow: hidden;
+        white-space: nowrap;
+      }
+      .shop-rate-fill {
+        position: absolute;
+        inset: 0;
         width: var(--progress, 0%);
-        background: rgba(255, 26, 26, 0.7);
-        box-shadow: none;
+        /* Strong solid fill like Adventure Capitalist */
+        background: linear-gradient(
+          90deg,
+          rgba(255, 26, 26, 0.92) 0%,
+          rgba(255, 50, 50, 0.78) 55%,
+          rgba(220, 30, 30, 0.7) 100%
+        );
+        pointer-events: none;
         transition: width 0.06s linear;
+        overflow: hidden;
       }
-      /* Fast modules: the bar is solid, so drifting diagonal stripes show its rhythm.
-         The stripes sit on their own overlay that slides sideways. Sliding a layer is
-         animated reliably by every browser; animating background-position is not. */
-      .shop-item.fast::after {
+      /* Light diagonal stripes ride on the fill; speed controlled by --stripe-ms */
+      .shop-rate-fill::after {
         content: '';
         position: absolute;
-        z-index: -1;
         top: 0;
         bottom: 0;
-        left: -26px;
-        right: -26px;
+        left: -40px;
+        right: -40px;
         pointer-events: none;
+        opacity: 0;
         background-image: repeating-linear-gradient(
           135deg,
-          rgba(255, 255, 255, 0.1) 0 12px,
-          rgba(255, 255, 255, 0) 12px 22px
+          rgba(255, 255, 255, 0.22) 0 10px,
+          rgba(255, 255, 255, 0) 10px 20px
         );
-        /* Moved from JavaScript every frame, so the stripes always animate */
         transform: translateX(var(--stripe-shift, 0px));
       }
-      .item-info {
-        min-width: 0;
+      .shop-item.fast .shop-rate-fill {
+        width: 100% !important;
+        transition: none;
       }
-      .item-info h3 {
-        font-size: 0.95rem;
-        letter-spacing: 1px;
-        margin-bottom: 5px;
-        color: #fff;
-        text-shadow: 0 0 5px rgba(255, 26, 26, 0.45);
+      .shop-item.fast .shop-rate-fill::after {
+        opacity: 1;
       }
-      .item-info p {
-        font-size: 0.8rem;
-        line-height: 1.35;
-        color: var(--text-muted);
+      .shop-rate-text {
+        position: relative;
+        z-index: 1;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
       }
-      .item-meta {
-        font-size: 0.68rem;
-        color: #e9b0b0;
-        margin-top: 6px;
+      .shop-actions {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 52px;
+        gap: 5px;
       }
       .buy-btn {
-        flex-shrink: 0;
-        padding: 10px 12px;
+        margin: 0;
+        padding: 7px 8px;
         font: inherit;
-        font-size: 0.85rem;
+        font-size: 0.7rem;
         font-weight: bold;
+        line-height: 1.2;
         color: var(--neon-red);
         background: rgba(0, 0, 0, 0.8);
         border: 1px solid var(--neon-red);
         cursor: pointer;
-        min-width: 115px;
-        text-align: center;
+        text-align: left;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
         transition: all 0.15s;
+      }
+      .buy-btn .buy-tag {
+        display: inline-block;
+        margin-right: 6px;
+        padding: 1px 4px;
+        font-size: 0.58rem;
+        letter-spacing: 0.5px;
+        color: #000;
+        background: var(--neon-red);
       }
       .buy-btn:hover:not(:disabled) {
         background: var(--neon-red);
         color: #000;
         box-shadow: 0 0 12px var(--neon-glow);
       }
+      .buy-btn:hover:not(:disabled) .buy-tag {
+        background: #000;
+        color: var(--neon-red);
+      }
       .buy-btn:disabled {
         border-color: #553333;
         color: #886666;
         cursor: not-allowed;
+      }
+      .buy-btn:disabled .buy-tag {
+        background: #553333;
+        color: #886666;
+      }
+      .shop-timer {
+        display: grid;
+        place-items: center;
+        font-size: 0.72rem;
+        font-weight: bold;
+        color: var(--text-muted);
+        background: rgba(0, 0, 0, 0.75);
+        border: 1px solid #553333;
+      }
+      .shop-item.locked {
+        opacity: 0.72;
+      }
+      .shop-item.locked .shop-icon-wrap canvas {
+        filter: grayscale(1) brightness(0.55);
+        border-color: #444;
+        box-shadow: none;
+      }
+      .shop-item.locked .shop-rate {
+        background: rgba(20, 20, 20, 0.95);
+        border-color: #444;
+        color: #998888;
+        clip-path: none;
+      }
+      .shop-item.locked .shop-rate-fill {
+        display: none;
+      }
+      .shop-item.locked .shop-rate-fill::after {
+        display: none;
       }
 
       /* ===== Small controls ===== */
@@ -337,12 +418,6 @@
         text-transform: uppercase;
         letter-spacing: 1px;
       }
-      .save-status {
-        font-size: 0.7rem;
-        color: var(--text-muted);
-        white-space: nowrap;
-        min-height: 1em;
-      }
       .shop-hint {
         font-size: 0.7rem;
         color: var(--text-muted);
@@ -360,16 +435,12 @@
         }
         #game-wrapper {
           align-items: flex-start;
-          padding-top: 76px;
+          padding: 8px;
         }
       }
       @media (max-width: 420px) {
         .shop-item {
-          align-items: flex-start;
-          flex-direction: column;
-        }
-        .buy-btn {
-          width: 100%;
+          grid-template-columns: 58px minmax(0, 1fr);
         }
         .count {
           font-size: clamp(1.8rem, 9vw, 2.3rem);
@@ -390,12 +461,11 @@
       #game-wrapper {
         height: 100vh;
         height: 100dvh;
+        width: 100vw;
         min-height: 0;
         display: block;
-        padding: 60px 14px 14px;
-      }
-      #game-wrapper.hidden {
-        visibility: hidden;
+        padding: 10px;
+        box-sizing: border-box;
       }
       .game-grid,
       .game-grid:only-child {
@@ -610,13 +680,17 @@
           inset 0 0 18px rgba(198, 40, 40, 0.12);
       }
       #shop-panel.sell-mode .shop-item {
-        border-color: rgba(198, 40, 40, 0.45);
-        background: rgba(28, 4, 4, 0.72);
+        border-color: rgba(198, 40, 40, 0.5);
+        background: rgba(28, 4, 4, 0.75);
       }
       #shop-panel.sell-mode .buy-btn {
         color: #ff8a80;
         border-color: #c62828;
         background: rgba(60, 0, 0, 0.85);
+      }
+      #shop-panel.sell-mode .buy-btn .buy-tag {
+        background: #c62828;
+        color: #fff;
       }
       #shop-panel.sell-mode .buy-btn:hover:not(:disabled) {
         background: #c62828;
@@ -641,26 +715,26 @@
         scrollbar-color: var(--border-red) transparent;
       }
       .shop-item {
-        padding: 9px 10px;
-        gap: 8px;
+        padding: 6px;
+        column-gap: 6px;
         margin-bottom: 0;
+        grid-template-columns: 64px minmax(0, 1fr);
       }
-      .item-info h3 {
-        font-size: 0.8rem;
-        margin-bottom: 3px;
+      .shop-icon-wrap,
+      .shop-icon-wrap canvas {
+        width: 50px;
+        height: 50px;
       }
-      .item-info p {
-        font-size: 0.72rem;
-        line-height: 1.25;
-      }
-      .item-meta {
-        font-size: 0.62rem;
-        margin-top: 3px;
+      .shop-rate {
+        height: 22px;
+        font-size: 0.64rem;
       }
       .buy-btn {
-        min-width: 82px;
-        padding: 7px 6px;
-        font-size: 0.68rem;
+        padding: 6px 6px;
+        font-size: 0.64rem;
+      }
+      .shop-timer {
+        font-size: 0.64rem;
       }
 
       /* ===== Upgrades: small icon tiles with a hover popup ===== */
@@ -846,7 +920,7 @@
         #game-wrapper {
           height: auto;
           min-height: 100vh;
-          padding-top: 70px;
+          padding: 8px;
         }
         .game-grid,
         .game-grid:only-child {
@@ -880,10 +954,6 @@
       <div class="layer" id="layer5"></div>
       <div class="layer" id="layer6"></div>
       <div class="layer" id="layer7"></div>
-    </div>
-    <div class="top-bar">
-      <span class="save-status" id="save-status" aria-live="polite">Autosave enabled</span>
-      <button class="hud-toggle" id="toggle-hud-btn" type="button">Hide HUD</button>
     </div>
     <div id="hyper-badge" aria-live="polite"></div>
     <main id="game-wrapper">
@@ -1270,32 +1340,299 @@
         el.textContent = text;
         return el;
       }
-      function createRow(id, buttonId, onBuy) {
+      // Pixel-art icons (16×16), same dark metal + crimson palette as the ship art
+      const PX = {
+        _: null,
+        d: '#1a1c22',
+        g: '#2c3038',
+        m: '#4a505c',
+        l: '#7a8290',
+        r: '#ff1a1a',
+        R: '#ff5555',
+        o: '#8a1010',
+      };
+      // Each icon is 16 rows of 16 color keys
+      const MODULE_PIXELS = {
+        pulse: [
+          '________________',
+          '_______mm_______',
+          '______mRRm______',
+          '_____mRrrRm_____',
+          '____mRroorRm____',
+          '___mmro__ormm___',
+          '__mlro____orlm__',
+          '_mlro______orlm_',
+          'mmro________ormm',
+          'mro___mmmm___orm',
+          'ro___mRrrRm___or',
+          '______RrrR______',
+          '_______rr_______',
+          '_______oo_______',
+          '______mmmm______',
+          '________________',
+        ],
+        relay: [
+          '________________',
+          '__mm________mm__',
+          '_mRRm______mRRm_',
+          '_RrrR__mm__RrrR_',
+          '_roor_mRRm_roor_',
+          '__mm_mRrrRm_mm__',
+          '____mRroorRm____',
+          '___mRro__orRm___',
+          '__mRro____orRm__',
+          '_mRro______orRm_',
+          'mRro___mm___orRm',
+          'Rro___mRRm___orR',
+          'ro____RrrR____or',
+          '______roor______',
+          '_______mm_______',
+          '________________',
+        ],
+        beacon: [
+          '________________',
+          '_______RR_______',
+          '______RrrR______',
+          '______roor______',
+          '_______mm_______',
+          '______mRRm______',
+          '_____mRrrRm_____',
+          '____mmroormm____',
+          '___ml______lm___',
+          '__ml________lm__',
+          '_ml__________lm_',
+          'ml____mmmm____lm',
+          'l____mRrrRm____l',
+          '_____RroorR_____',
+          '______mmmm______',
+          '________________',
+        ],
+        crawler: [
+          '________________',
+          '________________',
+          '__m__mmmmmm__m__',
+          '_mR_mRrrrrRm_Rm_',
+          'mRrRrooooorrRrrR',
+          'Rroor_mmmm_roorR',
+          'roor__mRRm__roor',
+          'oor___RrrR___roo',
+          'm_____roor_____m',
+          'Rm____mmmm____mR',
+          'rRm__________mRr',
+          'orRm________mRro',
+          '_orRm______mRro_',
+          '__orR______Rro__',
+          '___mm______mm___',
+          '________________',
+        ],
+        foundry: [
+          '________________',
+          '____mm____mm____',
+          '___mRRm__mRRm___',
+          '___RrrR__RrrR___',
+          '__mroormmroorm__',
+          '_ml__________lm_',
+          'ml_mmmmmmmmmm_lm',
+          'l_mRrrrrrrrrRm_l',
+          '__RroooooooorR__',
+          '__ro_mmmmmm_or__',
+          '__m__mRrrRm__m__',
+          '_____RroorR_____',
+          '____mro__orm____',
+          '___ml______lm___',
+          '__mmmmmmmmmmmm__',
+          '________________',
+        ],
+        monolith: [
+          '________________',
+          '_____mmmmmm_____',
+          '____mRrrrrRm____',
+          '___mRroooorRm___',
+          '___Rro____orR___',
+          '___ro______or___',
+          '___ro__RR__or___',
+          '___ro_RrrR_or___',
+          '___ro_roor_or___',
+          '___ro______or___',
+          '___ro______or___',
+          '___Rro____orR___',
+          '___mRroooorRm___',
+          '____mRrrrrRm____',
+          '_____mmmmmm_____',
+          '________________',
+        ],
+        satellite: [
+          '________________',
+          'mm____________mm',
+          'RRm__________mRR',
+          'rRRm___mm___mRRr',
+          'orRm__mRRm__mRro',
+          '_orR_mRrrRm_Rro_',
+          '__orRRroorRRro__',
+          '___orro__orro___',
+          '___orro__orro___',
+          '__orRRroorRRro__',
+          '_orR_mRrrRm_Rro_',
+          'orRm__mRRm__mRro',
+          'rRRm___mm___mRRr',
+          'RRm__________mRR',
+          'mm____________mm',
+          '________________',
+        ],
+        reactor: [
+          '________________',
+          '______mmmm______',
+          '____mRrrrrRm____',
+          '___mRroooorRm___',
+          '__mRro_mm_orRm__',
+          '__Rro_mRRm_orR__',
+          '_mro_mRrrRm_orm_',
+          '_mro_RroorR_orm_',
+          '_mro_RroorR_orm_',
+          '_mro_mRrrRm_orm_',
+          '__Rro_mRRm_orR__',
+          '__mRro_mm_orRm__',
+          '___mRroooorRm___',
+          '____mRrrrrRm____',
+          '______mmmm______',
+          '________________',
+        ],
+        gateway: [
+          '________________',
+          '__mmmmmmmmmmmm__',
+          '_mRrrrrrrrrrrRm_',
+          '_RroooooooooorR_',
+          '_ro_mm____mm_or_',
+          '_ro_RRm__mRR_or_',
+          '_ro_rrR__Rrr_or_',
+          '_ro_ooRmmRoo_or_',
+          '_ro_ooRmmRoo_or_',
+          '_ro_rrR__Rrr_or_',
+          '_ro_RRm__mRR_or_',
+          '_ro_mm____mm_or_',
+          '_RroooooooooorR_',
+          '_mRrrrrrrrrrrRm_',
+          '__mmmmmmmmmmmm__',
+          '________________',
+        ],
+        singularity: [
+          '________________',
+          '______mmmm______',
+          '____mmRrrRmm____',
+          '___mRrooorRm____',
+          '__mRro____orRm__',
+          '__Rro__mm__orR__',
+          '_mro__mRRm__orm_',
+          '_mro_mRrrRm_orm_',
+          '_mro_mRrrRm_orm_',
+          '_mro__mRRm__orm_',
+          '__Rro__mm__orR__',
+          '__mRro____orRm__',
+          '___mRrooorRm____',
+          '____mmRrrRmm____',
+          '______mmmm______',
+          '________________',
+        ],
+        uplink: [
+          '________________',
+          '_______RR_______',
+          '______RrrR______',
+          '_____RroorR_____',
+          '____Rro__orR____',
+          '___Rro____orR___',
+          '__Rro__mm__orR__',
+          '_Rro__mRRm__orR_',
+          'Rro__mRrrRm__orR',
+          'ro___RroorR___or',
+          '______roor______',
+          '_______mm_______',
+          '______mRRm______',
+          '_____mRrrRm_____',
+          '______mmmm______',
+          '________________',
+        ],
+        omega: [
+          '________________',
+          '____mmRRRRmm____',
+          '___mRrrrrrrRm___',
+          '__mRroooooorRm__',
+          '_mRro______orRm_',
+          '_Rro__mmmm__orR_',
+          '_ro__mRrrRm__or_',
+          '_ro_mRroorRm_or_',
+          '_ro_Rro__orR_or_',
+          '_ro_ro____or_or_',
+          '_Rro______or_or_',
+          '_mRro____orRm___',
+          '__mRroooorRm____',
+          '___mRrrrrRm_mm__',
+          '____mmRRmm_mRRm_',
+          '____________mm__',
+        ],
+      };
+
+      function paintModuleIcon(canvas, key) {
+        const rows = MODULE_PIXELS[key];
+        if (!rows || !canvas) return;
+        const size = 16;
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, size, size);
+        // dark circular metal base
+        ctx.fillStyle = '#0e1014';
+        ctx.beginPath();
+        ctx.arc(size / 2, size / 2, size / 2 - 0.5, 0, Math.PI * 2);
+        ctx.fill();
+        for (let y = 0; y < size; y++) {
+          const row = rows[y] || '';
+          for (let x = 0; x < size; x++) {
+            const ch = row[x] || '_';
+            const color = PX[ch];
+            if (!color) continue;
+            ctx.fillStyle = color;
+            ctx.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+
+      function createRow(id, buttonId, key, onBuy) {
         const row = createElement('div', 'shop-item');
         row.id = id;
-        const info = createElement('div', 'item-info');
-        info.append(
-          createElement('h3', ''),
-          createElement('p', ''),
-          createElement('div', 'item-meta'),
-        );
+
+        const iconCol = createElement('div', 'shop-icon-col');
+        const wrap = createElement('div', 'shop-icon-wrap');
+        const canvas = document.createElement('canvas');
+        canvas.width = 16;
+        canvas.height = 16;
+        canvas.setAttribute('aria-hidden', 'true');
+        paintModuleIcon(canvas, key);
+        const owned = createElement('div', 'shop-owned');
+        wrap.append(canvas, owned);
+        iconCol.append(wrap);
+
+        const body = createElement('div', 'shop-body');
+        const rate = createElement('div', 'shop-rate');
+        rate.innerHTML = '<div class="shop-rate-fill"></div><span class="shop-rate-text"></span>';
+        const actions = createElement('div', 'shop-actions');
         const button = createElement('button', 'buy-btn');
         button.id = buttonId;
         button.type = 'button';
         button.addEventListener('click', onBuy);
-        row.append(info, button);
+        const timer = createElement('div', 'shop-timer');
+        actions.append(button, timer);
+        body.append(rate, actions);
+
+        row.append(iconCol, body);
         return row;
-      }
-      function fillRow(row, title, desc, meta, progress) {
-        row.querySelector('h3').textContent = title;
-        row.querySelector('p').textContent = desc;
-        row.querySelector('.item-meta').textContent = meta;
-        row.style.setProperty('--progress', `${progress}%`);
       }
 
       function renderShop() {
         for (const key of Object.keys(state.items)) {
-          byId('shop-list').append(createRow(`shop-${key}`, `btn-${key}`, () => buyModule(key)));
+          byId('shop-list').append(
+            createRow(`shop-${key}`, `btn-${key}`, key, () => buyModule(key)),
+          );
         }
       }
       function updateShop() {
@@ -1306,41 +1643,58 @@
 
         for (const [key, item] of Object.entries(state.items)) {
           const cycle = getCycleMs(item);
-          // Very fast modules show a solid bar, because a moving one would only flicker
+          // Full bar + racing stripes once cycle is under 0.4s (too fast to read)
+          // Stripes accelerate further as cycle approaches ~0.01s
           let percent = 0;
           if (item.owned) percent = cycle < 400 ? 100 : Math.min(100, (item.progress / cycle) * 100);
           const moduleSps = item.owned ? (item.owned * getPower(key) * 1000) / cycle : 0;
           const next = nextMilestone(item);
-          const remaining = next ? next - item.owned : 0;
-          const goal = next ? `x2 speed in ${remaining}` : 'Top speed';
-          // Solid bars get drifting stripes, faster modules get faster stripes
           const row = byId(`shop-${key}`);
           const fast = item.owned > 0 && cycle < 400;
           row.classList.toggle('fast', fast);
-          if (fast) {
-            row.style.setProperty(
-              '--stripe-ms',
-              `${Math.round(Math.max(110, Math.min(1400, cycle * 1.6)))}ms`,
-            );
+          row.classList.toggle('locked', item.owned === 0);
+
+          const ownedLabel = next ? `${item.owned}/${next}` : String(item.owned);
+          row.querySelector('.shop-owned').textContent = ownedLabel;
+
+          const fill = row.querySelector('.shop-rate-fill');
+          if (fill) {
+            fill.style.setProperty('--progress', `${percent}%`);
+            if (fast) {
+              // Faster cycle → faster stripe scroll; floor ~40ms so sub-0.01s still races
+              const stripeMs = Math.round(Math.max(40, Math.min(900, cycle * 1.4)));
+              fill.style.setProperty('--stripe-ms', `${stripeMs}ms`);
+            }
           }
-          fillRow(
-            row,
-            `${item.name} [${item.owned}]`,
-            `SPS ${format(moduleSps)}`,
-            `Speed x${speedMultiplier(item)} · ${goal}`,
-            percent,
-          );
+          const rateText = row.querySelector('.shop-rate-text');
+          if (item.owned === 0) {
+            rateText.textContent = item.name;
+          } else {
+            rateText.textContent = `${format(moduleSps)} / sec`;
+          }
+
+          // Remaining cycle time
+          const leftMs = item.owned ? Math.max(0, cycle - item.progress) : 0;
+          const leftSec = item.owned ? (leftMs / 1000).toFixed(leftMs < 10000 ? 1 : 0) : '—';
+          row.querySelector('.shop-timer').textContent = item.owned ? `${leftSec}s` : '—';
+
           const button = byId(`btn-${key}`);
           const count = resolveTradeCount(item);
+          const qtyLabel =
+            tradeQty === 'max' ? 'MAX' : tradeQty === 1 ? 'x1' : `x${tradeQty}`;
           if (tradeBuy) {
             const cost = count > 0 ? getBulkBuyCost(item, count) : 0;
-            const label = tradeQty === 'max' && count > 1 ? `Buy ${format(count)}` : 'Buy';
-            button.textContent = count > 0 ? `${label}: ${format(cost)}` : 'Buy: —';
+            button.innerHTML =
+              count > 0
+                ? `<span class="buy-tag">Buy ${qtyLabel}</span>${format(cost)}`
+                : '—';
             button.disabled = count <= 0 || state.signals < cost;
           } else {
             const refund = count > 0 ? getBulkSellValue(item, count) : 0;
-            const label = tradeQty === 'max' && count > 1 ? `Sell ${format(count)}` : 'Sell';
-            button.textContent = count > 0 ? `${label}: ${format(refund)}` : 'Sell: —';
+            button.innerHTML =
+              count > 0
+                ? `<span class="buy-tag">Sell ${qtyLabel}</span>${format(refund)}`
+                : '—';
             button.disabled = count <= 0;
           }
         }
@@ -1525,10 +1879,8 @@
         try {
           state.lastSavedAt = Date.now();
           localStorage.setItem(SAVE_KEY, JSON.stringify(state));
-          byId('save-status').textContent = `Autosaved · ${new Date().toLocaleTimeString()}`;
         } catch (error) {
           console.error('Failed to save game:', error);
-          byId('save-status').textContent = 'Save unavailable in this browser';
         }
       }
       function loadGame() {
@@ -1559,12 +1911,6 @@
       }
 
       /* ===== 8. Event listeners and startup ===== */
-      const gameWrapper = byId('game-wrapper');
-      const toggleHudButton = byId('toggle-hud-btn');
-      toggleHudButton.addEventListener('click', () => {
-        const hidden = gameWrapper.classList.toggle('hidden');
-        toggleHudButton.textContent = hidden ? 'Show HUD' : 'Hide HUD';
-      });
       byId('ship-name').addEventListener('input', (event) => {
         state.shipName = event.target.value.slice(0, 28);
       });
@@ -1699,15 +2045,17 @@
       setInterval(() => tick(60 * 60 * 1000), 100);
       setInterval(saveGame, 5000);
 
-      // Fast modules: slide their stripe overlay sideways, one stripe cycle per loop
-      const STRIPE_SHIFT = 31.1127; // one repeat of the 22px diagonal pattern
+      // Fast modules: light diagonal stripes scroll across the progress fill
+      const STRIPE_SHIFT = 28.284; // one repeat of the 20px diagonal pattern (√2 * 20)
       function animateStripes(now) {
         for (const [key, item] of Object.entries(state.items)) {
           const row = byId(`shop-${key}`);
           if (!row || !row.classList.contains('fast')) continue;
-          const dur = Number.parseFloat(row.style.getPropertyValue('--stripe-ms')) || 600;
+          const fill = row.querySelector('.shop-rate-fill');
+          if (!fill) continue;
+          const dur = Number.parseFloat(fill.style.getPropertyValue('--stripe-ms')) || 400;
           const phase = ((now % dur) / dur) * STRIPE_SHIFT; // positive: stripes travel right
-          row.style.setProperty('--stripe-shift', `${phase.toFixed(2)}px`);
+          fill.style.setProperty('--stripe-shift', `${phase.toFixed(2)}px`);
         }
         requestAnimationFrame(animateStripes);
       }
