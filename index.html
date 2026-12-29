@@ -500,6 +500,134 @@
         object-fit: contain;
       }
 
+      /* ===== Trade bar: buy/sell switch + quantity ===== */
+      .trade-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 10px;
+        flex-shrink: 0;
+      }
+      .mode-switch {
+        flex-shrink: 0;
+        padding: 0;
+        border: 0;
+        background: none;
+        cursor: pointer;
+        font: inherit;
+      }
+      .mode-track {
+        position: relative;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        width: 118px;
+        height: 28px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 26, 26, 0.45);
+        background: rgba(0, 0, 0, 0.75);
+        overflow: hidden;
+      }
+      .mode-label {
+        position: relative;
+        z-index: 1;
+        display: grid;
+        place-items: center;
+        font-size: 0.62rem;
+        font-weight: bold;
+        letter-spacing: 1px;
+        color: #886666;
+        transition: color 0.2s;
+        user-select: none;
+      }
+      .mode-knob {
+        position: absolute;
+        z-index: 0;
+        top: 2px;
+        left: 2px;
+        width: calc(50% - 2px);
+        height: calc(100% - 4px);
+        border-radius: 999px;
+        background: var(--neon-red);
+        box-shadow: 0 0 10px var(--neon-glow);
+        transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s;
+      }
+      .mode-switch[aria-pressed='false'] .mode-buy {
+        color: #000;
+      }
+      .mode-switch[aria-pressed='true'] .mode-sell {
+        color: #fff;
+      }
+      .mode-switch[aria-pressed='true'] .mode-knob {
+        transform: translateX(100%);
+        background: #c62828;
+        box-shadow: 0 0 12px rgba(198, 40, 40, 0.7);
+      }
+      .mode-switch[aria-pressed='true'] .mode-track {
+        border-color: #c62828;
+        background: rgba(40, 0, 0, 0.9);
+      }
+      .qty-group {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        flex: 1;
+        min-width: 0;
+      }
+      .qty-btn {
+        padding: 5px 8px;
+        font: inherit;
+        font-size: 0.68rem;
+        font-weight: bold;
+        letter-spacing: 0.5px;
+        color: var(--text-muted);
+        background: rgba(0, 0, 0, 0.65);
+        border: 1px solid #553333;
+        cursor: pointer;
+        transition: all 0.12s;
+      }
+      .qty-btn:hover {
+        border-color: var(--neon-red);
+        color: #fff;
+      }
+      .qty-btn.active {
+        color: #000;
+        background: var(--neon-red);
+        border-color: var(--neon-red);
+        box-shadow: 0 0 8px rgba(255, 26, 26, 0.35);
+      }
+      #shop-panel.sell-mode .qty-btn.active {
+        background: #c62828;
+        border-color: #ff5252;
+        color: #fff;
+        box-shadow: 0 0 8px rgba(198, 40, 40, 0.45);
+      }
+      /* Sell mode: whole shop reads as a warning so you don't mis-click */
+      #shop-panel.sell-mode {
+        border-color: #c62828;
+        box-shadow:
+          0 0 22px rgba(198, 40, 40, 0.35),
+          inset 0 0 18px rgba(198, 40, 40, 0.12);
+      }
+      #shop-panel.sell-mode .shop-item {
+        border-color: rgba(198, 40, 40, 0.45);
+        background: rgba(28, 4, 4, 0.72);
+      }
+      #shop-panel.sell-mode .buy-btn {
+        color: #ff8a80;
+        border-color: #c62828;
+        background: rgba(60, 0, 0, 0.85);
+      }
+      #shop-panel.sell-mode .buy-btn:hover:not(:disabled) {
+        background: #c62828;
+        color: #fff;
+        box-shadow: 0 0 12px rgba(198, 40, 40, 0.55);
+      }
+      #shop-panel.sell-mode .buy-btn:disabled {
+        border-color: #553333;
+        color: #775555;
+      }
+
       /* ===== Modules: two columns ===== */
       #shop-list {
         display: grid;
@@ -776,8 +904,29 @@
             <img id="ship-image" src="Spaceship.jpg" alt="Spaceship" draggable="false" />
           </button>
         </section>
-        <section class="panel">
+        <section class="panel" id="shop-panel">
           <h2>Array &amp; Relays</h2>
+          <div class="trade-bar" id="trade-bar">
+            <button
+              type="button"
+              class="mode-switch"
+              id="mode-switch"
+              aria-label="Toggle buy or sell"
+              aria-pressed="false"
+            >
+              <span class="mode-track">
+                <span class="mode-label mode-buy">BUY</span>
+                <span class="mode-label mode-sell">SELL</span>
+                <span class="mode-knob" aria-hidden="true"></span>
+              </span>
+            </button>
+            <div class="qty-group" role="group" aria-label="Trade quantity">
+              <button type="button" class="qty-btn active" data-qty="1">1</button>
+              <button type="button" class="qty-btn" data-qty="10">10</button>
+              <button type="button" class="qty-btn" data-qty="100">100</button>
+              <button type="button" class="qty-btn" data-qty="max">MAX</button>
+            </div>
+          </div>
           <div id="shop-list"></div>
         </section>
         <section class="panel">
@@ -980,9 +1129,68 @@
           maximumFractionDigits: 2,
         }).format(value);
       }
+      const SELL_RATE = 0.5; // refund half the paid cost of units sold
+      const TRADE_QTY_CAP = 10000; // hard cap on typed bulk amounts
+      const COST_GROWTH = 1.15;
+      let tradeBuy = true; // true = buy, false = sell
+      let tradeQty = 1; // 1 | 10 | 100 | 'max'
+
+      function unitDiscount() {
+        return activeEffects().reduce((d, e) => d * (e.discount ?? 1), 1);
+      }
+      function unitCostAt(item, ownedIndex) {
+        const idx = Math.max(0, ownedIndex);
+        // Guard against overflow on absurd indices
+        if (idx > 5000) return Number.MAX_SAFE_INTEGER;
+        return Math.floor(item.baseCost * Math.pow(COST_GROWTH, idx) * unitDiscount());
+      }
       function getCost(item) {
-        const discount = activeEffects().reduce((d, e) => d * (e.discount ?? 1), 1);
-        return Math.floor(item.baseCost * Math.pow(1.15, item.owned) * discount);
+        return unitCostAt(item, item.owned);
+      }
+      // Closed-form sum of geometric costs — O(1), safe for large counts
+      function getBulkBuyCost(item, count) {
+        const n = Math.max(0, Math.min(Math.floor(count), TRADE_QTY_CAP));
+        if (n <= 0) return 0;
+        if (n === 1) return unitCostAt(item, item.owned);
+        const d = unitDiscount();
+        const first = item.baseCost * Math.pow(COST_GROWTH, item.owned) * d;
+        const total = first * (Math.pow(COST_GROWTH, n) - 1) / (COST_GROWTH - 1);
+        if (!Number.isFinite(total) || total > Number.MAX_SAFE_INTEGER) return Number.MAX_SAFE_INTEGER;
+        return Math.floor(total);
+      }
+      // Binary search how many units the bank can afford
+      function getMaxBuyCount(item) {
+        if (state.signals < unitCostAt(item, item.owned)) return 0;
+        let lo = 1;
+        let hi = TRADE_QTY_CAP;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi + 1) / 2);
+          if (getBulkBuyCost(item, mid) <= state.signals) lo = mid;
+          else hi = mid - 1;
+        }
+        return lo;
+      }
+      // Refund for selling the last `count` owned units (closed form)
+      function getBulkSellValue(item, count) {
+        const n = Math.max(0, Math.min(Math.floor(count), item.owned, TRADE_QTY_CAP));
+        if (n <= 0) return 0;
+        const d = unitDiscount();
+        // Units sold are indices [owned-n, owned-1]
+        const first = item.baseCost * Math.pow(COST_GROWTH, item.owned - n) * d;
+        const total = first * (Math.pow(COST_GROWTH, n) - 1) / (COST_GROWTH - 1);
+        if (!Number.isFinite(total)) return 0;
+        return Math.floor(total * SELL_RATE);
+      }
+      function clampTradeQty(n) {
+        return Math.max(1, Math.min(TRADE_QTY_CAP, Math.floor(Number(n) || 1)));
+      }
+      function resolveTradeCount(item) {
+        if (tradeBuy) {
+          if (tradeQty === 'max') return getMaxBuyCount(item);
+          return clampTradeQty(tradeQty);
+        }
+        if (tradeQty === 'max') return item.owned;
+        return Math.min(clampTradeQty(tradeQty), item.owned);
       }
       function getCycleMs(item) {
         return activeEffects().reduce((ms, e) => ms * (e.speed ?? 1), item.interval * 1000) / speedMultiplier(item);
@@ -1027,10 +1235,21 @@
       }
       function buyModule(key) {
         const item = state.items[key];
-        const cost = getCost(item);
-        if (state.signals < cost) return;
-        state.signals -= cost;
-        item.owned++;
+        if (tradeBuy) {
+          const count = resolveTradeCount(item);
+          if (count <= 0) return;
+          const cost = getBulkBuyCost(item, count);
+          if (state.signals < cost) return;
+          state.signals -= cost;
+          item.owned += count;
+        } else {
+          const count = resolveTradeCount(item);
+          if (count <= 0) return;
+          const refund = getBulkSellValue(item, count);
+          item.owned -= count;
+          if (item.owned === 0) item.progress = 0;
+          state.signals += refund;
+        }
         updateUI();
         saveGame();
       }
@@ -1080,6 +1299,11 @@
         }
       }
       function updateShop() {
+        const panel = byId('shop-panel');
+        if (panel) panel.classList.toggle('sell-mode', !tradeBuy);
+        const modeSwitch = byId('mode-switch');
+        if (modeSwitch) modeSwitch.setAttribute('aria-pressed', tradeBuy ? 'false' : 'true');
+
         for (const [key, item] of Object.entries(state.items)) {
           const cycle = getCycleMs(item);
           // Very fast modules show a solid bar, because a moving one would only flicker
@@ -1107,9 +1331,36 @@
             percent,
           );
           const button = byId(`btn-${key}`);
-          button.textContent = `Buy: ${format(getCost(item))}`;
-          button.disabled = state.signals < getCost(item);
+          const count = resolveTradeCount(item);
+          if (tradeBuy) {
+            const cost = count > 0 ? getBulkBuyCost(item, count) : 0;
+            const label = tradeQty === 'max' && count > 1 ? `Buy ${format(count)}` : 'Buy';
+            button.textContent = count > 0 ? `${label}: ${format(cost)}` : 'Buy: —';
+            button.disabled = count <= 0 || state.signals < cost;
+          } else {
+            const refund = count > 0 ? getBulkSellValue(item, count) : 0;
+            const label = tradeQty === 'max' && count > 1 ? `Sell ${format(count)}` : 'Sell';
+            button.textContent = count > 0 ? `${label}: ${format(refund)}` : 'Sell: —';
+            button.disabled = count <= 0;
+          }
         }
+      }
+
+      function wireTradeBar() {
+        const modeSwitch = byId('mode-switch');
+        modeSwitch.addEventListener('click', () => {
+          tradeBuy = !tradeBuy;
+          updateShop();
+        });
+        document.querySelectorAll('.qty-btn[data-qty]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const v = btn.dataset.qty;
+            tradeQty = v === 'max' ? 'max' : Number(v);
+            document.querySelectorAll('.qty-btn').forEach((b) => b.classList.remove('active'));
+            btn.classList.add('active');
+            updateShop();
+          });
+        });
       }
 
       /* ===== Upgrades: icon tiles, hover popup, slide-in on unlock ===== */
@@ -1471,6 +1722,7 @@
       animateBackground();
       scheduleMiniShip(10 * 60 * 1000 + Math.random() * 20 * 60 * 1000);
       loadGame();
+      wireTradeBar();
       renderShop();
       updateUI();
       saveGame();
