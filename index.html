@@ -10,28 +10,33 @@
     * { margin:0; padding:0; box-sizing:border-box; }
     html,body { width:100%; min-height:100%; overflow-x:hidden; background:#000; color:var(--text-main); font-family:'Courier New',Courier,monospace; }
     #container { position:fixed; inset:0; width:100vw; height:100vh; z-index:0; pointer-events:none; overflow:hidden; }
-    .layer { position:absolute; inset:0; width:100%; height:100%; background-image:url('hastennabanner.jpg'); background-size:cover; background-position:center; transform-origin:center; will-change:transform; }
+    .layer { position:absolute; inset:-2%; width:104%; height:104%; background-image:url('hastennabanner.jpg'); background-size:cover; background-position:center; transform-origin:center; will-change:transform; }
     #layer1 {filter:brightness(.4) blur(8px);opacity:.3;z-index:1} #layer2 {filter:brightness(.5) blur(6px);opacity:.4;z-index:2} #layer3 {filter:brightness(.6) blur(4px);opacity:.5;z-index:3} #layer4 {filter:brightness(.8) blur(2px);opacity:.7;z-index:4} #layer5 {filter:brightness(.9) blur(1px);opacity:.85;z-index:5} #layer6 {filter:brightness(1) contrast(1.1);opacity:1;z-index:6} #layer7 {filter:brightness(1.05) contrast(1.15) saturate(1.2);opacity:.9;z-index:7}
     .top-bar { position:fixed;top:16px;right:20px;z-index:30;display:flex;gap:10px; }
     .hud-toggle { background:rgba(0,0,0,.75);color:var(--neon-red);border:1px solid var(--border-red);padding:8px 14px;font:inherit;font-size:.8rem;text-transform:uppercase;letter-spacing:2px;cursor:pointer;box-shadow:0 0 10px rgba(255,26,26,.2);transition:all .2s; }
     .hud-toggle:hover {background:var(--neon-red);color:#000;box-shadow:0 0 16px var(--neon-glow)}
     #game-wrapper { position:relative;z-index:20;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:64px 20px 32px;transition:opacity .3s ease; }
     #game-wrapper.hidden {opacity:0;pointer-events:none}
-    .game-grid {width:100%;max-width:860px;display:grid;grid-template-columns:1fr 1.25fr;gap:24px}
-    .panel {background:var(--dark-glass);backdrop-filter:blur(6px);border:1px solid var(--border-red);box-shadow:0 0 20px rgba(0,0,0,.9),inset 0 0 12px rgba(255,26,26,.12);padding:24px}
+    .game-grid {width:100%;max-width:1040px;display:grid;grid-template-columns:.85fr 1.4fr;gap:24px}
+    .panel {background:var(--dark-glass);backdrop-filter:blur(6px);border:1px solid var(--border-red);box-shadow:0 0 20px rgba(0,0,0,.9),inset 0 0 12px rgba(255,26,26,.12);padding:24px;min-width:0}
     .panel h2 {font-size:1rem;text-transform:uppercase;letter-spacing:3px;color:var(--neon-red);text-shadow:0 0 8px var(--neon-glow);margin-bottom:18px;border-bottom:1px solid var(--border-red);padding-bottom:8px}
     .stats {text-align:center;margin-bottom:26px}.label {font-size:.85rem;letter-spacing:4px;text-transform:uppercase;color:var(--text-muted)}
     .count {font-size:2.8rem;font-weight:bold;margin:10px 0 6px;color:#fff;text-shadow:0 0 12px var(--neon-red),0 0 24px var(--neon-glow);overflow-wrap:anywhere}
     .rate {color:var(--neon-red);font-size:.9rem;letter-spacing:1px}
     .click-btn {width:100%;padding:20px;font:inherit;font-size:1.1rem;font-weight:bold;text-transform:uppercase;letter-spacing:2px;color:var(--neon-red);background:rgba(255,26,26,.08);border:2px solid var(--neon-red);box-shadow:0 0 15px rgba(255,26,26,.3),inset 0 0 10px rgba(255,26,26,.2);cursor:pointer;transition:transform .06s,background .15s,color .15s,box-shadow .15s;user-select:none}
     .click-btn:hover {background:var(--neon-red);color:#000;box-shadow:0 0 25px var(--neon-glow)}.click-btn:active {transform:scale(.97)}
-    .shop-item {display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px;margin-bottom:10px;background:rgba(0,0,0,.65);border:1px solid rgba(255,26,26,.25)}
-    .item-info {min-width:0}.item-info h3 {font-size:.95rem;letter-spacing:1px;margin-bottom:4px;color:#fff}.item-info p {font-size:.8rem;color:var(--text-muted)}
-    .buy-btn {flex-shrink:0;padding:10px 12px;font:inherit;font-size:.85rem;font-weight:bold;color:var(--neon-red);background:transparent;border:1px solid var(--neon-red);cursor:pointer;min-width:115px;text-align:center;transition:all .15s}
-    .buy-btn:hover:not(:disabled) {background:var(--neon-red);color:#000;box-shadow:0 0 12px var(--neon-glow)}.buy-btn:disabled {border-color:#332222;color:#554444;cursor:not-allowed}
-    .controls {margin-top:22px;display:flex;gap:10px;justify-content:center}.small-btn {background:transparent;color:var(--text-muted);border:1px solid #332222;padding:6px 12px;font:inherit;font-size:.75rem;text-transform:uppercase;letter-spacing:1px;cursor:pointer}.small-btn:hover {color:var(--neon-red);border-color:var(--neon-red)}
-    @media(max-width:720px) {.game-grid{grid-template-columns:1fr}.panel{padding:20px}#game-wrapper{align-items:flex-start;padding-top:76px}}
-    @media(max-width:420px) {.shop-item{align-items:flex-start;flex-direction:column}.buy-btn{width:100%}.count{font-size:2.3rem}}
+    #shop-list {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .shop-item {position:relative;isolation:isolate;overflow:hidden;display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:94px;padding:12px;margin:0;background:rgba(0,0,0,.72);border:1px solid rgba(255,26,26,.45);box-shadow:0 0 7px rgba(255,26,26,.10);}
+    .shop-item::before {content:"";position:absolute;z-index:-1;inset:0 auto 0 0;width:var(--progress,0%);background:linear-gradient(90deg,rgba(255,26,26,.58),rgba(255,26,26,.20));box-shadow:0 0 14px var(--neon-glow);transition:width .06s linear;}
+    .item-info {min-width:0}.item-info h3 {font-size:.88rem;letter-spacing:.5px;margin-bottom:5px;color:#fff;text-shadow:0 0 5px rgba(255,26,26,.45)}.item-info p {font-size:.73rem;line-height:1.35;color:#d0bcbc}
+    .item-meta {font-size:.68rem;color:#e9b0b0;margin-top:6px}
+    .buy-btn {flex-shrink:0;padding:9px 8px;font:inherit;font-size:.76rem;font-weight:bold;color:var(--neon-red);background:rgba(0,0,0,.8);border:1px solid var(--neon-red);cursor:pointer;min-width:94px;text-align:center;transition:all .15s}
+    .buy-btn:hover:not(:disabled) {background:var(--neon-red);color:#000;box-shadow:0 0 12px var(--neon-glow)}.buy-btn:disabled {border-color:#553333;color:#886666;cursor:not-allowed}
+    .controls {margin-top:22px;display:flex;gap:10px;justify-content:center}.small-btn {background:transparent;color:var(--text-muted);border:1px solid #553333;padding:6px 12px;font:inherit;font-size:.75rem;text-transform:uppercase;letter-spacing:1px;}
+    .save-status {margin-top:12px;text-align:center;font-size:.7rem;color:var(--text-muted);min-height:1em}
+    .shop-hint {font-size:.7rem;color:var(--text-muted);margin:-8px 0 14px;line-height:1.4}
+    @media(max-width:850px) {.game-grid{grid-template-columns:1fr}.panel{padding:20px}#game-wrapper{align-items:flex-start;padding-top:76px}}
+    @media(max-width:560px) {#shop-list{grid-template-columns:1fr}.count{font-size:2.3rem}.shop-item{min-height:86px}}
   </style>
 </head>
 <body>
@@ -43,124 +48,147 @@
     <div class="game-grid">
       <section class="panel">
         <h2>Transmission</h2>
-        <div class="stats"><div class="label">Signals</div><div class="count" id="signals-display">0</div><div class="rate" id="sps-display">0.0 / sec</div></div>
+        <div class="stats"><div class="label">Signals</div><div class="count" id="signals-display">0</div><div class="rate" id="sps-display">0 / sec</div></div>
         <button class="click-btn" id="click-btn" type="button">Emit Signal (+<span id="cpc-display">1</span>)</button>
-        <div class="controls"><button class="small-btn" id="save-btn" type="button">Save</button><button class="small-btn" id="reset-btn" type="button">Reset</button></div>
+        <div class="save-status" id="save-status" aria-live="polite">Autosave enabled</div>
       </section>
-      <section class="panel"><h2>Array &amp; Relays</h2><div id="shop-list"></div></section>
+      <section class="panel"><h2>Array &amp; Relays</h2><p class="shop-hint">Automation cycles fill each module. When the bar reaches the edge, that module emits its signal.</p><div id="shop-list"></div></section>
     </div>
   </main>
   <script>
-    // Parallax background
+    // Parallax: layers now move opposite to pointer movement, creating correct depth perspective.
     const layers = [
-      {el:document.getElementById('layer1'),depth:.08,x:0,y:0},
-      {el:document.getElementById('layer2'),depth:.12,x:0,y:0},
-      {el:document.getElementById('layer3'),depth:.18,x:0,y:0},
-      {el:document.getElementById('layer4'),depth:.25,x:0,y:0},
-      {el:document.getElementById('layer5'),depth:.35,x:0,y:0},
-      {el:document.getElementById('layer6'),depth:.5,x:0,y:0},
+      {el:document.getElementById('layer1'),depth:.08,x:0,y:0}, {el:document.getElementById('layer2'),depth:.12,x:0,y:0},
+      {el:document.getElementById('layer3'),depth:.18,x:0,y:0}, {el:document.getElementById('layer4'),depth:.25,x:0,y:0},
+      {el:document.getElementById('layer5'),depth:.35,x:0,y:0}, {el:document.getElementById('layer6'),depth:.5,x:0,y:0},
       {el:document.getElementById('layer7'),depth:.7,x:0,y:0}
     ];
     let mouseX=window.innerWidth/2, mouseY=window.innerHeight/2, zoomPhase=0, lastMoveTime=Date.now();
     document.addEventListener('mousemove',e=>{mouseX=e.clientX;mouseY=e.clientY;lastMoveTime=Date.now();});
-    function animate(){
-      requestAnimationFrame(animate);
+    function animateBackground(){
+      requestAnimationFrame(animateBackground);
       const offsetX=mouseX-window.innerWidth/2, offsetY=mouseY-window.innerHeight/2;
-      zoomPhase+=.001;
-      const breatheZoom=1+Math.sin(zoomPhase)*.015;
+      zoomPhase+=.001; const breatheZoom=1+Math.sin(zoomPhase)*.015;
       const shouldRecenter=Date.now()-lastMoveTime>3000;
       layers.forEach(layer=>{
-        const targetX=shouldRecenter?0:offsetX*layer.depth*.15;
-        const targetY=shouldRecenter?0:offsetY*layer.depth*.15;
+        const targetX=shouldRecenter?0:-offsetX*layer.depth*.15;
+        const targetY=shouldRecenter?0:-offsetY*layer.depth*.15;
         layer.x+=(targetX-layer.x)*.1; layer.y+=(targetY-layer.y)*.1;
         layer.el.style.transform=`translate(${layer.x}px, ${layer.y}px) scale(${breatheZoom})`;
       });
     }
-    animate();
+    animateBackground();
     window.addEventListener('resize',()=>{mouseX=window.innerWidth/2;mouseY=window.innerHeight/2;});
 
-    // HUD visibility
     const toggleHudBtn=document.getElementById('toggle-hud-btn');
     const gameWrapper=document.getElementById('game-wrapper');
-    toggleHudBtn.addEventListener('click',()=>{
-      gameWrapper.classList.toggle('hidden');
-      toggleHudBtn.textContent=gameWrapper.classList.contains('hidden')?'Show HUD':'Hide HUD';
-    });
+    toggleHudBtn.addEventListener('click',()=>{gameWrapper.classList.toggle('hidden');toggleHudBtn.textContent=gameWrapper.classList.contains('hidden')?'Show HUD':'Hide HUD';});
 
-    // Incremental game state and upgrades
     const SAVE_KEY='hastennaGameSave';
-    const state={signals:0,clickPower:1,items:{
-      amp:{name:'Signal Amp',desc:'+1 Signal per click',baseCost:15,owned:0,type:'click',power:1},
-      pulse:{name:'Auto-Pulse',desc:'+1 Signal / sec',baseCost:25,owned:0,type:'auto',power:1},
-      relay:{name:'Sub-Relay',desc:'+8 Signals / sec',baseCost:180,owned:0,type:'auto',power:8},
-      beacon:{name:'Crimson Spire',desc:'+45 Signals / sec',baseCost:1100,owned:0,type:'auto',power:45},
-      monolith:{name:'Void Array',desc:'+260 Signals / sec',baseCost:7500,owned:0,type:'auto',power:260}
+    const state={signals:0,clickPower:1,lastSavedAt:Date.now(),items:{
+      amp:{name:'Signal Amp',desc:'+1 signal per click',baseCost:15,owned:0,type:'click',power:1},
+      overdrive:{name:'Overdrive Tap',desc:'+5 signals per click',baseCost:250,owned:0,type:'click',power:5},
+      pulse:{name:'Auto-Pulse',desc:'Emits 1 signal every 1 sec',baseCost:25,owned:0,type:'auto',power:1,interval:1,progress:0},
+      relay:{name:'Sub-Relay',desc:'Emits 8 signals every 1 sec',baseCost:180,owned:0,type:'auto',power:8,interval:1,progress:0},
+      beacon:{name:'Crimson Spire',desc:'Emits 45 signals every 1 sec',baseCost:1100,owned:0,type:'auto',power:45,interval:1,progress:0},
+      crawler:{name:'Signal Crawler',desc:'Emits 90 signals every 4 sec',baseCost:4200,owned:0,type:'auto',power:90,interval:4,progress:0},
+      foundry:{name:'Redline Foundry',desc:'Emits 240 signals every 5 sec',baseCost:16000,owned:0,type:'auto',power:240,interval:5,progress:0},
+      monolith:{name:'Void Array',desc:'Emits 260 signals every 1 sec',baseCost:7500,owned:0,type:'auto',power:260,interval:1,progress:0},
+      satellite:{name:'Ghost Satellite',desc:'Emits 1,800 signals every 7 sec',baseCost:240000,owned:0,type:'auto',power:1800,interval:7,progress:0},
+      reactor:{name:'Null Reactor',desc:'Emits 5,000 signals every 8 sec',baseCost:900000,owned:0,type:'auto',power:5000,interval:8,progress:0},
+      gateway:{name:'Crimson Gateway',desc:'Emits 14,000 signals every 9 sec',baseCost:3500000,owned:0,type:'auto',power:14000,interval:9,progress:0},
+      singularity:{name:'Signal Singularity',desc:'Emits 42,000 signals every 10 sec',baseCost:15000000,owned:0,type:'auto',power:42000,interval:10,progress:0},
+      uplink:{name:'HastennA Uplink',desc:'Emits 130,000 signals every 12 sec',baseCost:75000000,owned:0,type:'auto',power:130000,interval:12,progress:0}
     }};
 
-    function loadGame(){
-      try {
-        const saved=localStorage.getItem(SAVE_KEY);
-        if(!saved)return;
-        const parsed=JSON.parse(saved);
-        if(Number.isFinite(parsed.signals)&&parsed.signals>=0)state.signals=parsed.signals;
-        if(Number.isFinite(parsed.clickPower)&&parsed.clickPower>=1)state.clickPower=parsed.clickPower;
-        for(const key in state.items){
-          const owned=parsed.items?.[key]?.owned;
-          if(Number.isInteger(owned)&&owned>=0)state.items[key].owned=owned;
-        }
-      } catch(error){console.error('Failed to load save:',error);}
-    }
     function getCost(item){return Math.floor(item.baseCost*Math.pow(1.15,item.owned));}
-    function getSignalsPerSecond(){let total=0;for(const item of Object.values(state.items)){if(item.type==='auto')total+=item.owned*item.power;}return total;}
+    function getSignalsPerSecond(){let total=0;for(const item of Object.values(state.items)){if(item.type==='auto')total+=item.owned*item.power/item.interval;}return total;}
+    function loadGame(){
+      try{
+        const raw=localStorage.getItem(SAVE_KEY); if(!raw)return;
+        const saved=JSON.parse(raw);
+        if(Number.isFinite(saved.signals)&&saved.signals>=0)state.signals=saved.signals;
+        if(Number.isFinite(saved.clickPower)&&saved.clickPower>=1)state.clickPower=saved.clickPower;
+        for(const [key,item] of Object.entries(state.items)){
+          const old=saved.items?.[key]; if(!old)continue;
+          if(Number.isInteger(old.owned)&&old.owned>=0)item.owned=old.owned;
+          if(item.type==='auto'&&Number.isFinite(old.progress))item.progress=Math.max(0,Math.min(item.interval*1000,old.progress));
+        }
+        // Offline progress: calculate production since the last save. Browsers cannot run page JavaScript
+        // after the tab is closed, so elapsed time is settled when the game is opened again.
+        const then=Number(saved.lastSavedAt)||Date.now();
+        const elapsed=Math.max(0,Math.min(Date.now()-then,30*24*60*60*1000));
+        if(elapsed>0)advanceGame(elapsed,false);
+      }catch(error){console.error('Failed to load save:',error);}
+    }
+    function advanceGame(deltaMs,render=true){
+      if(deltaMs<=0)return;
+      for(const item of Object.values(state.items)){
+        if(item.type!=='auto'||item.owned===0)continue;
+        const cycle=item.interval*1000;
+        const accumulated=item.progress+deltaMs;
+        const fires=Math.floor(accumulated/cycle);
+        item.progress=accumulated-fires*cycle;
+        if(fires>0)state.signals+=fires*item.power*item.owned;
+      }
+      if(render)updateUI();
+    }
     function buyItem(key){
-      const item=state.items[key];
-      if(!item)return;
-      const cost=getCost(item);
-      if(state.signals<cost)return;
-      state.signals-=cost;item.owned++;
+      const item=state.items[key]; if(!item)return;
+      const cost=getCost(item); if(state.signals<cost)return;
+      state.signals-=cost; item.owned++;
       if(item.type==='click')state.clickPower+=item.power;
-      renderShop();updateUI();
+      renderShop();updateUI();saveGame();
     }
     function renderShop(){
-      const shopList=document.getElementById('shop-list');
-      shopList.replaceChildren();
+      const shopList=document.getElementById('shop-list'); shopList.replaceChildren();
       for(const [key,item] of Object.entries(state.items)){
-        const cost=getCost(item);
-        const row=document.createElement('div');row.className='shop-item';
+        const cost=getCost(item); const row=document.createElement('div');row.className='shop-item';row.id=`shop-${key}`;
         const info=document.createElement('div');info.className='item-info';
         const name=document.createElement('h3');name.textContent=`${item.name} [${item.owned}]`;
         const description=document.createElement('p');description.textContent=item.desc;
-        info.append(name,description);
-        const button=document.createElement('button');button.className='buy-btn';button.id=`btn-${key}`;button.type='button';
-        button.textContent=`Buy: ${cost.toLocaleString()}`;
-        button.addEventListener('click',()=>buyItem(key));
-        row.append(info,button);shopList.appendChild(row);
+        const meta=document.createElement('div');meta.className='item-meta';meta.textContent=item.type==='auto'?(item.owned?`Active · ${item.owned} unit(s)`:'Automation · inactive'):`Permanent click upgrade · +${item.power} click power`;
+        info.append(name,description,meta);
+        const button=document.createElement('button');button.className='buy-btn';button.id=`btn-${key}`;button.type='button';button.textContent=`Buy: ${cost.toLocaleString()}`;
+        button.addEventListener('click',()=>buyItem(key));row.append(info,button);shopList.appendChild(row);
+      }
+      updateProgressBars();
+    }
+    function updateProgressBars(){
+      for(const [key,item] of Object.entries(state.items)){
+        const row=document.getElementById(`shop-${key}`);if(!row)continue;
+        const percent=item.type==='auto'&&item.owned>0?Math.min(100,item.progress/(item.interval*1000)*100):0;
+        row.style.setProperty('--progress',`${percent}%`);
+        row.setAttribute('aria-label',item.type==='auto'&&item.owned>0?`${item.name}: ${Math.floor(percent)} percent through firing cycle`:`${item.name}: not an active automation`);
       }
     }
     function updateUI(){
       document.getElementById('signals-display').textContent=Math.floor(state.signals).toLocaleString();
-      document.getElementById('sps-display').textContent=`${getSignalsPerSecond().toLocaleString()} / sec`;
+      document.getElementById('sps-display').textContent=`${getSignalsPerSecond().toLocaleString(undefined,{maximumFractionDigits:1})} / sec`;
       document.getElementById('cpc-display').textContent=state.clickPower.toLocaleString();
       for(const [key,item] of Object.entries(state.items)){
         const button=document.getElementById(`btn-${key}`);
         if(button){const cost=getCost(item);button.disabled=state.signals<cost;button.textContent=`Buy: ${cost.toLocaleString()}`;}
       }
+      updateProgressBars();
     }
     function saveGame(){
-      try{localStorage.setItem(SAVE_KEY,JSON.stringify(state));return true;}
-      catch(error){console.error('Failed to save game:',error);return false;}
+      try{
+        state.lastSavedAt=Date.now();
+        localStorage.setItem(SAVE_KEY,JSON.stringify(state));
+        const status=document.getElementById('save-status');if(status)status.textContent=`Autosaved · ${new Date().toLocaleTimeString()}`;
+        return true;
+      }catch(error){console.error('Failed to save game:',error);const status=document.getElementById('save-status');if(status)status.textContent='Save unavailable in this browser';return false;}
     }
     document.getElementById('click-btn').addEventListener('click',()=>{state.signals+=state.clickPower;updateUI();});
-    document.getElementById('save-btn').addEventListener('click',()=>{
-      const button=document.getElementById('save-btn');
-      if(saveGame()){button.textContent='Saved';setTimeout(()=>button.textContent='Save',1200);}
-    });
-    document.getElementById('reset-btn').addEventListener('click',()=>{
-      if(confirm('Purge all transmission data?')){localStorage.removeItem(SAVE_KEY);location.reload();}
-    });
-    setInterval(()=>{const sps=getSignalsPerSecond();if(sps>0){state.signals+=sps/20;updateUI();}},50);
-    setInterval(saveGame,10000);
-    loadGame();renderShop();updateUI();
+    // Delta-time simulation continues correctly when the tab is backgrounded/throttled.
+    let previousFrame=Date.now();
+    setInterval(()=>{const now=Date.now();const delta=Math.max(0,Math.min(now-previousFrame,60*60*1000));previousFrame=now;advanceGame(delta);},100);
+    setInterval(saveGame,5000);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)saveGame();else{const now=Date.now();const delta=Math.max(0,Math.min(now-previousFrame,30*24*60*60*1000));previousFrame=now;advanceGame(delta);saveGame();}});
+    window.addEventListener('pagehide',saveGame);
+    window.addEventListener('beforeunload',saveGame);
+    loadGame();renderShop();updateUI();saveGame();
   </script>
 </body>
 </html>
