@@ -186,35 +186,40 @@
         font-size: 0.9rem;
         letter-spacing: 1px;
       }
-      .click-btn {
-        width: 100%;
-        padding: 20px;
-        font: inherit;
-        font-size: 1.1rem;
-        font-weight: bold;
-        text-transform: uppercase;
-        letter-spacing: 2px;
-        color: var(--neon-red);
-        background: rgba(255, 26, 26, 0.08);
-        border: 2px solid var(--neon-red);
-        box-shadow:
-          0 0 15px rgba(255, 26, 26, 0.3),
-          inset 0 0 10px rgba(255, 26, 26, 0.2);
+      /* ===== Clickable spaceship and floating numbers ===== */
+      .ship-btn {
+        display: block;
+        width: min(100%, 340px, 48vh);
+        aspect-ratio: 1;
+        margin: 0 auto;
+        padding: 0;
+        background: none;
+        border: 0;
+        border-radius: 50%;
         cursor: pointer;
-        transition:
-          transform 0.06s,
-          background 0.15s,
-          color 0.15s,
-          box-shadow 0.15s;
         user-select: none;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
       }
-      .click-btn:hover {
-        background: var(--neon-red);
-        color: #000;
-        box-shadow: 0 0 25px var(--neon-glow);
+      .ship-btn img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        filter: drop-shadow(0 0 18px rgba(255, 26, 26, 0.45));
       }
-      .click-btn:active {
-        transform: scale(0.97);
+      .ship-btn:focus-visible {
+        outline: 2px solid var(--neon-red);
+      }
+      .float-number {
+        position: fixed;
+        z-index: 40;
+        pointer-events: none;
+        font-size: 1.6rem;
+        font-weight: bold;
+        color: #fff;
+        text-shadow:
+          0 0 4px #000,
+          0 0 10px var(--neon-red);
       }
 
       /* ===== Shop rows and progress bar ===== */
@@ -432,7 +437,9 @@
             <div class="count" id="signals-display">0</div>
             <div class="rate" id="sps-display">0 / sec</div>
           </div>
-          <button class="click-btn" id="click-btn" type="button">Emit Signal (+1)</button>
+          <button class="ship-btn" id="click-btn" type="button" aria-label="Emit signal">
+            <img id="ship-image" src="Spaceship.png" alt="" draggable="false" />
+          </button>
           <div class="save-status" id="save-status" aria-live="polite">Autosave enabled</div>
         </section>
         <section class="panel">
@@ -821,10 +828,46 @@
         const hidden = gameWrapper.classList.toggle('hidden');
         toggleHudButton.textContent = hidden ? 'Show HUD' : 'Hide HUD';
       });
-      byId('click-btn').addEventListener('click', () => {
+      const CLICK_VALUE = 1;
+
+      // A "+x" that drifts up from the click point and fades, like a damage number
+      function showFloatingNumber(x, y) {
+        const number = createElement('span', 'float-number', `+${format(CLICK_VALUE)}`);
+        number.setAttribute('aria-hidden', 'true');
+        number.style.left = `${x}px`;
+        number.style.top = `${y}px`;
+        document.body.append(number);
+        const drift = (Math.random() - 0.5) * 60;
+        number.animate(
+          [
+            { transform: 'translate(-50%, -50%) scale(0.8)', opacity: 1 },
+            { transform: `translate(calc(-50% + ${drift / 2}px), -90px) scale(1.2)`, opacity: 1, offset: 0.4 },
+            { transform: `translate(calc(-50% + ${drift}px), -160px) scale(1)`, opacity: 0 },
+          ],
+          { duration: 900, easing: 'ease-out', fill: 'forwards' },
+        ).onfinish = () => number.remove();
+      }
+
+      // Quick shrink, then spring back; restarts on every click
+      function squashShip() {
+        byId('ship-image').animate(
+          [{ transform: 'scale(1)' }, { transform: 'scale(0.92)' }, { transform: 'scale(1)' }],
+          { duration: 150, easing: 'ease-out' },
+        );
+      }
+
+      byId('click-btn').addEventListener('click', (event) => {
         state.taps++;
-        earn(1);
+        earn(CLICK_VALUE);
         updateUI();
+        // Keyboard "clicks" have no pointer position, so use the middle of the ship
+        const box = event.currentTarget.getBoundingClientRect();
+        const fromKeyboard = event.detail === 0;
+        showFloatingNumber(
+          fromKeyboard ? box.left + box.width / 2 : event.clientX,
+          fromKeyboard ? box.top + box.height / 2 : event.clientY,
+        );
+        squashShip();
       });
 
       let previousFrame = Date.now();
