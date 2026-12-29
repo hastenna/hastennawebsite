@@ -906,21 +906,5 @@
       updateUI();
       saveGame();
     </script>
-
-    <!-- Spaceship image fallback -->
-    <script>
-      const shipImage = document.getElementById('ship-image');
-      shipImage.dataset.backup =
-        'data:image/svg+xml,' +
-        encodeURIComponent(
-          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="#18181c" stroke="#ff1a1a" stroke-width="3"/><circle cx="34" cy="36" r="14" fill="#5a1414"/><circle cx="34" cy="36" r="5" fill="#ff1a1a"/></svg>',
-        );
-
-      shipImage.addEventListener('error', () => {
-        if (!shipImage.dataset.backup || shipImage.dataset.fallbackApplied) return;
-        shipImage.dataset.fallbackApplied = 'true';
-        shipImage.src = shipImage.dataset.backup;
-      });
-    </script>
   </body>
 </html>
