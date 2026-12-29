@@ -289,7 +289,8 @@
         position: absolute;
         inset: 0;
         width: var(--progress, 0%);
-        /* Strong solid fill like Adventure Capitalist */
+        /* Strong solid fill like Adventure Capitalist — no CSS transition;
+           width is driven every animation frame for accurate fill */
         background: linear-gradient(
           90deg,
           rgba(255, 26, 26, 0.92) 0%,
@@ -297,8 +298,8 @@
           rgba(220, 30, 30, 0.7) 100%
         );
         pointer-events: none;
-        transition: width 0.06s linear;
         overflow: hidden;
+        will-change: width;
       }
       /* Light diagonal stripes ride on the fill; speed controlled by --stripe-ms */
       .shop-rate-fill::after {
@@ -319,7 +320,6 @@
       }
       .shop-item.fast .shop-rate-fill {
         width: 100% !important;
-        transition: none;
       }
       .shop-item.fast .shop-rate-fill::after {
         opacity: 1;
@@ -1321,13 +1321,20 @@
         state.totalEarned += amount;
       }
       function advanceGame(deltaMs) {
-        if (deltaMs <= 0) return;
+        if (deltaMs <= 0 || !Number.isFinite(deltaMs)) return;
         for (const [key, item] of Object.entries(state.items)) {
           if (item.owned === 0) continue;
           const cycle = getCycleMs(item);
+          // Guard against zero/negative cycles so progress never NaNs
+          if (!(cycle > 0) || !Number.isFinite(cycle)) continue;
           const accumulated = item.progress + deltaMs;
-          const fires = Math.floor(accumulated / cycle);
-          item.progress = accumulated - fires * cycle;
+          // Cap fires per step so a huge offline delta can't freeze the tab
+          const rawFires = Math.floor(accumulated / cycle);
+          const fires = Math.min(rawFires, 1e9);
+          item.progress = accumulated - rawFires * cycle;
+          // Keep remainder inside [0, cycle) even if cycle shrank mid-tick
+          if (item.progress >= cycle) item.progress %= cycle;
+          if (item.progress < 0) item.progress = 0;
           if (fires > 0) earn(fires * getPower(key) * item.owned);
         }
       }
@@ -1671,28 +1678,24 @@
 
         for (const [key, item] of Object.entries(state.items)) {
           const cycle = getCycleMs(item);
-          // Full bar + racing stripes once cycle is under 0.4s (too fast to read)
-          // Stripes accelerate further as cycle approaches ~0.01s
-          let percent = 0;
-          if (item.owned) percent = cycle < 400 ? 100 : Math.min(100, (item.progress / cycle) * 100);
-          const moduleSps = item.owned ? (item.owned * getPower(key) * 1000) / cycle : 0;
+          const moduleSps =
+            item.owned && cycle > 0 ? (item.owned * getPower(key) * 1000) / cycle : 0;
           const next = nextMilestone(item);
           const row = byId(`shop-${key}`);
-          const fast = item.owned > 0 && cycle < 400;
+          const fast = item.owned > 0 && cycle > 0 && cycle < 100;
           row.classList.toggle('fast', fast);
           row.classList.toggle('locked', item.owned === 0);
 
           const ownedLabel = next ? `${item.owned}/${next}` : String(item.owned);
           row.querySelector('.shop-owned').textContent = ownedLabel;
 
+          // Progress width + timer are driven every animation frame in
+          // updateProgressBars() for smooth, accurate fill — only set
+          // stripe speed / locked state here.
           const fill = row.querySelector('.shop-rate-fill');
-          if (fill) {
-            fill.style.setProperty('--progress', `${percent}%`);
-            if (fast) {
-              // Faster cycle → faster stripe scroll; floor ~40ms so sub-0.01s still races
-              const stripeMs = Math.round(Math.max(40, Math.min(900, cycle * 1.4)));
-              fill.style.setProperty('--stripe-ms', `${stripeMs}ms`);
-            }
+          if (fill && fast) {
+            const stripeMs = Math.round(Math.max(40, Math.min(500, cycle * 2.5)));
+            fill.style.setProperty('--stripe-ms', `${stripeMs}ms`);
           }
           const rateText = row.querySelector('.shop-rate-text');
           if (item.owned === 0) {
@@ -1700,11 +1703,6 @@
           } else {
             rateText.textContent = `${format(moduleSps)} / sec`;
           }
-
-          // Remaining cycle time
-          const leftMs = item.owned ? Math.max(0, cycle - item.progress) : 0;
-          const leftSec = item.owned ? (leftMs / 1000).toFixed(leftMs < 10000 ? 1 : 0) : '—';
-          row.querySelector('.shop-timer').textContent = item.owned ? `${leftSec}s` : '—';
 
           const button = byId(`btn-${key}`);
           const count = resolveTradeCount(item);
@@ -2073,33 +2071,83 @@
         squashShip();
       });
 
-      let previousFrame = Date.now();
-      function tick(maxDelta) {
-        const now = Date.now();
-        advanceGame(Math.min(now - previousFrame, maxDelta));
-        previousFrame = now;
-        updateUI();
-      }
-      setInterval(() => tick(60 * 60 * 1000), 100);
-      setInterval(saveGame, 5000);
-
-      // Fast modules: light diagonal stripes scroll across the progress fill
+      /* ===== Smooth progress bars + accurate sim on every animation frame ===== */
+      const FAST_CYCLE_MS = 100; // under this: solid bar + racing stripes
       const STRIPE_SHIFT = 28.284; // one repeat of the 20px diagonal pattern (√2 * 20)
-      function animateStripes(now) {
+      const UI_REFRESH_MS = 100; // full shop/upgrade chrome refresh rate
+
+      function updateProgressBars(now) {
         for (const [key, item] of Object.entries(state.items)) {
           const row = byId(`shop-${key}`);
-          if (!row || !row.classList.contains('fast')) continue;
+          if (!row) continue;
           const fill = row.querySelector('.shop-rate-fill');
-          if (!fill) continue;
-          const dur = Number.parseFloat(fill.style.getPropertyValue('--stripe-ms')) || 400;
-          const phase = ((now % dur) / dur) * STRIPE_SHIFT; // positive: stripes travel right
-          fill.style.setProperty('--stripe-shift', `${phase.toFixed(2)}px`);
+          const timer = row.querySelector('.shop-timer');
+          if (item.owned === 0) {
+            if (fill) fill.style.setProperty('--progress', '0%');
+            if (timer) timer.textContent = '—';
+            row.classList.remove('fast');
+            continue;
+          }
+          const cycle = getCycleMs(item);
+          if (!(cycle > 0) || !Number.isFinite(cycle)) continue;
+
+          const fast = cycle < FAST_CYCLE_MS;
+          row.classList.toggle('fast', fast);
+
+          if (fill) {
+            if (fast) {
+              // Too fast to read a partial fill — solid bar + stripes
+              fill.style.setProperty('--progress', '100%');
+              const dur = Number.parseFloat(fill.style.getPropertyValue('--stripe-ms')) || 400;
+              const phase = ((now % dur) / dur) * STRIPE_SHIFT;
+              fill.style.setProperty('--stripe-shift', `${phase.toFixed(2)}px`);
+            } else {
+              // Exact fraction of the current cycle — updated every frame
+              const p = Math.max(0, Math.min(1, item.progress / cycle));
+              fill.style.setProperty('--progress', `${(p * 100).toFixed(3)}%`);
+            }
+          }
+
+          if (timer) {
+            if (fast) {
+              timer.textContent = '0.0s';
+            } else {
+              const leftMs = Math.max(0, cycle - item.progress);
+              timer.textContent = `${(leftMs / 1000).toFixed(leftMs < 10000 ? 1 : 0)}s`;
+            }
+          }
         }
-        requestAnimationFrame(animateStripes);
       }
-      requestAnimationFrame(animateStripes);
+
+      let previousFrame = performance.now();
+      let lastUiRefresh = 0;
+      function gameLoop(now) {
+        // Cap a single step so a long background tab doesn't soft-lock
+        const delta = Math.min(now - previousFrame, 60 * 60 * 1000);
+        previousFrame = now;
+        if (delta > 0) advanceGame(delta);
+
+        // Progress fills track the sim every frame for smoothness
+        updateProgressBars(now);
+
+        // Heavier chrome (costs, SPS labels, upgrades) at a lower rate
+        if (now - lastUiRefresh >= UI_REFRESH_MS) {
+          lastUiRefresh = now;
+          updateUI();
+        }
+        requestAnimationFrame(gameLoop);
+      }
+      requestAnimationFrame(gameLoop);
+      setInterval(saveGame, 5000);
+
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) tick(MONTH_MS);
+        if (!document.hidden) {
+          // Catch up offline time, then resync the frame clock
+          const now = performance.now();
+          advanceGame(Math.min(Date.now() - (state.lastSavedAt || Date.now()), MONTH_MS));
+          previousFrame = now;
+          updateUI();
+        }
         saveGame();
       });
       window.addEventListener('pagehide', saveGame);
