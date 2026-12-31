@@ -912,9 +912,106 @@
           grid-template-columns: minmax(0, 1fr);
         }
       }
-      .tools { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
-      .tools button { font: inherit; font-size: 0.75rem; padding: 6px 10px; color: #fff; background: #000; border: 1px solid var(--neon-red); cursor: pointer; }
+      .tools { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-left: auto; }
+      .tools button { position: relative; font: inherit; font-size: 0.68rem; padding: 5px 8px; color: #fff; background: #000; border: 1px solid var(--neon-red); cursor: pointer; letter-spacing: 0.5px; font-weight: bold; }
+      .tools button:hover { background: var(--neon-red); color: #000; }
+      #ascend[data-tooltip]:hover::after,
+      #ascend[data-tooltip]:focus-visible::after {
+        content: attr(data-tooltip);
+        position: absolute;
+        bottom: calc(100% + 6px);
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 5px 8px;
+        background: rgba(8, 8, 10, 0.96);
+        border: 1px solid var(--border-red);
+        color: #fff;
+        font-size: 0.62rem;
+        font-weight: normal;
+        letter-spacing: 0.3px;
+        white-space: nowrap;
+        pointer-events: none;
+        z-index: 50;
+        box-shadow: 0 0 10px rgba(255, 26, 26, 0.3);
+      }
       #notice { font-size: 0.75rem; min-height: 2.4em; }
+
+      /* ===== Ascension confirmation modal ===== */
+      #ascend-modal {
+        position: fixed;
+        inset: 0;
+        z-index: 300;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.72);
+        backdrop-filter: blur(2px);
+      }
+      #ascend-modal.show { display: flex; }
+      .modal-box {
+        width: min(420px, 92vw);
+        background: var(--dark-glass);
+        border: 1px solid var(--border-red);
+        box-shadow:
+          0 0 28px rgba(255, 26, 26, 0.35),
+          inset 0 0 16px rgba(255, 26, 26, 0.1);
+        padding: 22px 20px 18px;
+        text-align: center;
+      }
+      .modal-box h2 {
+        font-size: 1.1rem;
+        letter-spacing: 4px;
+        color: var(--neon-red);
+        text-shadow: 0 0 8px var(--neon-glow);
+        margin: 0 0 12px;
+        border: 0;
+        padding: 0;
+      }
+      .modal-warn {
+        font-size: 0.78rem;
+        color: #e9b0b0;
+        margin-bottom: 14px;
+        letter-spacing: 0.4px;
+      }
+      .modal-stats {
+        display: grid;
+        gap: 6px;
+        margin-bottom: 16px;
+        font-size: 0.78rem;
+        text-align: left;
+        background: rgba(0, 0, 0, 0.45);
+        border: 1px solid rgba(255, 26, 26, 0.25);
+        padding: 10px 12px;
+      }
+      .modal-stats div {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .modal-stats span { color: #fff; font-weight: bold; }
+      .modal-actions {
+        display: flex;
+        gap: 10px;
+        justify-content: center;
+      }
+      .modal-actions button {
+        font: inherit;
+        font-size: 0.78rem;
+        font-weight: bold;
+        letter-spacing: 1px;
+        padding: 8px 18px;
+        border: 1px solid var(--neon-red);
+        background: #000;
+        color: var(--neon-red);
+        cursor: pointer;
+      }
+      .modal-actions button:hover {
+        background: var(--neon-red);
+        color: #000;
+        box-shadow: 0 0 12px var(--neon-glow);
+      }
+      #ascend-confirm { color: #000; background: var(--neon-red); }
+      #ascend-confirm:hover { background: #fff; color: #000; border-color: #fff; }
       @media (max-width: 1000px) { #up-panel { order: 2; } #shop-panel { order: 3; } }
       @media (prefers-reduced-motion: reduce) { body.hyper .panel, .mini-ship.pop img { animation: none; } }
       #shop-list { grid-auto-rows: minmax(68px, max-content); }
@@ -1038,8 +1135,6 @@
           <button class="ship-btn" id="click-btn" type="button" aria-label="Emit signal">
             <img id="ship-image" src="Spaceship.jpg" alt="Spaceship" draggable="false" />
           </button>
-          <div class="rate" id="bonus"></div>
-          <div class="tools"><button id="ascend">Ascend</button><button id="export">Export</button><button id="import">Import</button><button id="wipe">Reset</button><button id="dev-btn" type="button" hidden>Dev</button></div>
           <div id="notice" role="status"></div>
         </section>
         <section class="panel" id="shop-panel">
@@ -1064,6 +1159,13 @@
               <button type="button" class="qty-btn" data-qty="100">100</button>
               <button type="button" class="qty-btn" data-qty="max">MAX</button>
             </div>
+            <div class="tools">
+              <button id="ascend">Ascend</button>
+              <button id="export">Export</button>
+              <button id="import">Import</button>
+              <button id="wipe">Reset</button>
+              <button id="dev-btn" type="button" hidden>Dev</button>
+            </div>
           </div>
           <div id="shop-list"></div>
         </section>
@@ -1074,6 +1176,27 @@
         </section>
       </div>
     </main>
+
+    <div id="ascend-modal">
+      <div class="modal-box">
+        <h2>ASCEND</h2>
+        <p class="modal-warn">Reset progress for a permanent production bonus.</p>
+        <div class="modal-stats">
+          <div>Gain <span id="asc-gain">—</span></div>
+          <div>Current bonus <span id="asc-current">—</span></div>
+          <div>After ascend <span id="asc-after">—</span></div>
+          <div>Total earned <span id="asc-total">—</span></div>
+          <div>Banked <span id="asc-banked">—</span></div>
+          <div>Ascensions <span id="asc-count">—</span></div>
+          <div>Modules owned <span id="asc-modules">—</span></div>
+          <div>Taps <span id="asc-taps">—</span></div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="ascend-confirm">ASCEND</button>
+          <button type="button" id="ascend-cancel">Cancel</button>
+        </div>
+      </div>
+    </div>
 
     <div id="dev-panel" hidden>
       <div class="dev-actions">
@@ -2330,7 +2453,7 @@
         }
         const nameField = byId('ship-name');
         if (document.activeElement !== nameField) nameField.value = state.shipName || '';
-        setText(byId('bonus'), `Ascension +${percent(state.bonus)}% (next +${percent(ascendGain())}%)`);
+        updateAscendTooltip();
         updateShop();
         updateUpgrades();
         updateDevButton();
@@ -2686,15 +2809,28 @@
       saveGame();
 
       byId('click-btn').addEventListener('keydown', (e) => e.repeat && e.preventDefault());
-      let ascendArmed = 0;
-      byId('ascend').addEventListener('click', () => {
+
+      const ascendModal = byId('ascend-modal');
+      function openAscendModal() {
         const gain = ascendGain();
-        if (gain.eq(0)) return notify(`Bank at least ${format(TUNING.ascension.threshold)} signals to ascend.`);
-        if (Date.now() > ascendArmed) {
-          ascendArmed = Date.now() + 4000;
-          return notify(`Press again to reset for a permanent +${percent(gain)}%.`);
-        }
-        ascendArmed = 0;
+        if (gain.eq(0)) return;
+        const after = state.bonus.add(gain);
+        byId('asc-gain').textContent = `+${percent(gain)}%`;
+        byId('asc-current').textContent = `+${percent(state.bonus)}%`;
+        byId('asc-after').textContent = `+${percent(after)}%`;
+        byId('asc-total').textContent = format(state.totalEarned);
+        byId('asc-banked').textContent = format(state.signals);
+        byId('asc-count').textContent = String(state.ascensions);
+        byId('asc-modules').textContent = String(totalModules());
+        byId('asc-taps').textContent = String(state.taps);
+        ascendModal.classList.add('show');
+      }
+      function closeAscendModal() {
+        ascendModal.classList.remove('show');
+      }
+      function doAscend() {
+        const gain = ascendGain();
+        if (gain.eq(0)) { closeAscendModal(); return; }
         state.bonus = state.bonus.add(gain);
         state.ascensions++;
         state.taps = 0;
@@ -2707,9 +2843,22 @@
         seenUpgrades.clear();
         tiles.clear();
         upgradeOrder = [];
+        closeAscendModal();
         updateUI();
         saveGame();
-      });
+        notify(`Ascended. Permanent bonus now +${percent(state.bonus)}%.`);
+      }
+      byId('ascend').addEventListener('click', openAscendModal);
+      // Hover tooltip on Ascend showing the bank requirement
+      function updateAscendTooltip() {
+        const btn = byId('ascend');
+        if (btn) btn.dataset.tooltip = `Bank ${format(TUNING.ascension.threshold)} signals to ascend`;
+      }
+      updateAscendTooltip();
+      byId('ascend-confirm').addEventListener('click', doAscend);
+      byId('ascend-cancel').addEventListener('click', closeAscendModal);
+      ascendModal.addEventListener('click', (e) => { if (e.target === ascendModal) closeAscendModal(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ascendModal.classList.contains('show')) closeAscendModal(); });
       const reloadWith = (raw) => {
         saveBlocked = true;
         raw ? localStorage.setItem(SAVE_KEY, raw) : localStorage.removeItem(SAVE_KEY);
