@@ -568,6 +568,25 @@
         object-fit: contain;
       }
 
+      /* Sand layer: covers the whole ship window and lets clicks pass through */
+      .ship-panel { position: relative; isolation: isolate; }
+      #sand-canvas {
+        position: absolute;
+        z-index: -1; /* behind the window's contents, in front of its background */
+        top: 0;
+        left: 0;
+        pointer-events: none;
+        image-rendering: pixelated;
+      }
+
+      /* Dark outline keeps the window's text readable over red sand */
+      .ship-panel .ship-name,
+      .ship-panel .count,
+      .ship-panel .rate,
+      .ship-panel #notice {
+        text-shadow: 1px 1px 0 #000, -1px 1px 0 #000, 1px -1px 0 #000, -1px -1px 0 #000, 0 0 6px #000;
+      }
+
       /* ===== Trade bar: buy/sell switch + quantity ===== */
       .trade-bar {
         display: flex;
@@ -1319,6 +1338,7 @@
             <img id="ship-image" src="Spaceship.jpg" alt="Spaceship" draggable="false" />
           </button>
           <div id="notice" role="status"></div>
+          <canvas id="sand-canvas" aria-hidden="true"></canvas>
         </section>
         <section class="panel" id="shop-panel">
           <h2>Array &amp; Relays</h2>
@@ -3061,11 +3081,181 @@
       for (let i = 0; i < state.scouts; i++) spawnMiniShip();
       saveGame();
 
+      // ===== Falling sand: one red 1px grain per item owned =====
+      const SandSim = (() => {
+        const EMPTY = 0, SAND = 1;
+        const RED = 0xff1a1aff; // ABGR, i.e. #ff1a1a
+        const STEPS = 4; // pixels a grain can fall per frame
+        const SPREAD = 0.16; // standard deviation, as a fraction of the sand column's width
+        let w = 0, h = 0, left = 0, right = 0, cells, image, pixels, buffer, bufferCtx;
+        let count = 0, active = false, dirty = true, flip = false;
+
+        // Grains drop between left and right, then slide anywhere. Resizing keeps the pile centred on the floor
+        function init(width, height) {
+          const old = cells, oldW = w, oldH = h;
+          w = width;
+          h = height;
+          left = Math.floor((w * 2) / 5);
+          right = Math.ceil((w * 3) / 5);
+          const shift = Math.floor((w - oldW) / 2);
+          cells = new Uint8Array(w * h);
+          count = 0;
+          for (let y = 0; y < Math.min(h, oldH); y++)
+            for (let x = 0; x < w; x++) {
+              const from = x - shift;
+              if (from < 0 || from >= oldW) continue;
+              const grain = old[from + (oldH - 1 - y) * oldW];
+              if (!grain) continue;
+              cells[x + (h - 1 - y) * w] = grain;
+              count++;
+            }
+          buffer = document.createElement('canvas');
+          buffer.width = w;
+          buffer.height = h;
+          bufferCtx = buffer.getContext('2d');
+          image = bufferCtx.createImageData(w, h);
+          pixels = new Uint32Array(image.data.buffer);
+          active = dirty = true;
+        }
+
+        function spawnBrush(gridX, gridY, radius, materialId) {
+          for (let dy = -radius; dy <= radius; dy++)
+            for (let dx = -radius; dx <= radius; dx++) {
+              const x = gridX + dx, y = gridY + dy;
+              if (x < 0 || x >= w || y < 0 || y >= h || dx * dx + dy * dy > radius * radius) continue;
+              const i = x + y * w;
+              if (materialId !== EMPTY && cells[i] !== EMPTY) continue;
+              count += (materialId !== EMPTY) - (cells[i] !== EMPTY);
+              cells[i] = materialId;
+              active = dirty = true;
+            }
+        }
+
+        // Bottom-up sweep, so a grain that has just fallen isn't moved twice
+        function step() {
+          let moved = false;
+          flip = !flip;
+          for (let y = h - 2; y >= 0; y--) {
+            for (let n = 0; n < w; n++) {
+              const x = flip ? n : w - 1 - n;
+              const i = x + y * w;
+              if (cells[i] !== SAND) continue;
+              let to = i + w;
+              if (cells[to] !== EMPTY) {
+                const side = Math.random() < 0.5 ? -1 : 1;
+                if (x + side >= 0 && x + side < w && cells[to + side] === EMPTY) to += side;
+                else if (x - side >= 0 && x - side < w && cells[to - side] === EMPTY) to -= side;
+                else continue;
+              }
+              cells[to] = SAND;
+              cells[i] = EMPTY;
+              moved = true;
+            }
+          }
+          return moved;
+        }
+
+        // Pour before every step, so falling sand has no gaps between rows
+        function update(target = count) {
+          for (let n = 0; n < STEPS; n++) {
+            sync(target);
+            if (!active) break;
+            active = step();
+            if (active) dirty = true;
+          }
+        }
+
+        function render(ctx) {
+          if (!dirty) return;
+          for (let i = 0; i < cells.length; i++) pixels[i] = cells[i] ? RED : 0;
+          bufferCtx.putImageData(image, 0, 0);
+          ctx.imageSmoothingEnabled = false;
+          ctx.clearRect(0, 0, w, h);
+          ctx.drawImage(buffer, 0, 0);
+          dirty = false;
+        }
+
+        function clear() {
+          cells.fill(EMPTY);
+          count = 0;
+          dirty = true;
+        }
+
+        function removeRandom(amount) {
+          const filled = [];
+          for (let i = 0; i < cells.length; i++) if (cells[i]) filled.push(i);
+          while (amount-- > 0 && filled.length) {
+            const pick = (Math.random() * filled.length) | 0;
+            cells[filled[pick]] = EMPTY;
+            filled[pick] = filled[filled.length - 1];
+            filled.pop();
+            count--;
+          }
+          active = dirty = true;
+        }
+
+        // Normally distributed column around the centre (Box-Muller transform)
+        function dropColumn() {
+          let x;
+          do {
+            const z = Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+            x = Math.round((w - 1) / 2 + z * (right - left) * SPREAD);
+          } while (x < left || x >= right);
+          return x;
+        }
+
+        // If the drop point is buried, spill over to the nearest open spot along the top
+        function nearestOpen(x) {
+          const first = Math.random() < 0.5 ? -1 : 1;
+          for (let d = 0; d < w; d++)
+            for (const side of [first, -first]) {
+              const at = x + d * side;
+              if (at >= 0 && at < w && cells[at] === EMPTY) return at;
+            }
+          return -1;
+        }
+
+        // Pour in or take away grains until the pile matches the target
+        function sync(target) {
+          if (target === 0 && count) clear();
+          else if (count > target) removeRandom(count - target);
+          else {
+            const missing = Math.min(target, w * h) - count;
+            for (let n = Math.min(Math.ceil(missing / (90 * STEPS)), w); n > 0; n--) {
+              const x = nearestOpen(dropColumn());
+              if (x < 0) break; // top row is full until the next step
+              spawnBrush(x, 0, 0, SAND);
+            }
+          }
+        }
+
+        return { init, update, render, spawnBrush, clear };
+      })();
+
+      const sandCanvas = byId('sand-canvas');
+      const sandCtx = sandCanvas.getContext('2d');
+      new ResizeObserver(() => {
+        const { clientWidth, clientHeight } = sandCanvas.parentElement;
+        if (!clientWidth || !clientHeight) return;
+        sandCanvas.width = clientWidth;
+        sandCanvas.height = clientHeight;
+        sandCanvas.style.width = `${clientWidth}px`;
+        sandCanvas.style.height = `${clientHeight}px`;
+        SandSim.init(clientWidth, clientHeight);
+      }).observe(sandCanvas.parentElement);
+
+      function updateSand() {
+        if (!sandCtx || !sandCanvas.style.width) return; // not sized yet
+        SandSim.update(totalModules() + state.upgrades.length);
+        SandSim.render(sandCtx);
+      }
+
       // ===== Unified animation loop =====
       function masterLoop(now) {
         requestAnimationFrame(masterLoop);
         updateBackground();
         updateGame(now);
+        updateSand();
         if (typeof window.updateSim === 'function') window.updateSim(now);
       }
       requestAnimationFrame(masterLoop);
