@@ -4194,13 +4194,17 @@
 
         function updateFish(dt) {
           const pRadius = predator.currentRadius + FISH_RADIUS * 0.4;
+          const SEP2 = SEPARATION_DIST * SEPARATION_DIST;
+          const ALN2 = ALIGN_DIST * ALIGN_DIST;
+          const COH2 = COHESION_DIST * COHESION_DIST;
+          const dt60 = dt * 60;
           rebuildGrid();
           for (let i = fish.length - 1; i >= 0; i--) {
             const f = fish[i];
             if (f.flinging) {
               // Simple velocity reflection with energy loss
-              f.x += f.vx * dt * 60;
-              f.y += f.vy * dt * 60;
+              f.x += f.vx * dt60;
+              f.y += f.vy * dt60;
               let bounced = false;
               if (f.x < FISH_RADIUS) { f.x = FISH_RADIUS; f.vx = Math.abs(f.vx) * FLING_ENERGY_LOSS; bounced = true; }
               if (f.x > width - FISH_RADIUS) { f.x = width - FISH_RADIUS; f.vx = -Math.abs(f.vx) * FLING_ENERGY_LOSS; bounced = true; }
@@ -4221,10 +4225,8 @@
             let alX = 0, alY = 0, alN = 0;
             let coX = 0, coY = 0, coN = 0;
             const neighbors = getNeighbors(f);
-            const SEP2 = SEPARATION_DIST * SEPARATION_DIST;
-            const ALN2 = ALIGN_DIST * ALIGN_DIST;
-            const COH2 = COHESION_DIST * COHESION_DIST;
-            for (const o of neighbors) {
+            for (let ni = 0, nlen = neighbors.length; ni < nlen; ni++) {
+              const o = neighbors[ni];
               if (o === f || o.flinging) continue;
               const dx = o.x - f.x, dy = o.y - f.y;
               const d2 = dx * dx + dy * dy;
@@ -4274,15 +4276,15 @@
               fy -= (pdy / pd) * pull;
             }
 
-            f.vx += fx * dt * 60;
-            f.vy += fy * dt * 60;
+            f.vx += fx * dt60;
+            f.vy += fy * dt60;
             const sp = Math.hypot(f.vx, f.vy);
             if (sp > MAX_FISH_SPEED) { f.vx = f.vx / sp * MAX_FISH_SPEED; f.vy = f.vy / sp * MAX_FISH_SPEED; }
-            const drag = Math.pow(FISH_DRAG, Math.min(dt * 60, 3)); // computed once, capped
+            const drag = Math.pow(FISH_DRAG, Math.min(dt60, 3)); // computed once, capped
             f.vx *= drag;
             f.vy *= drag;
-            f.x += f.vx * dt * 60;
-            f.y += f.vy * dt * 60;
+            f.x += f.vx * dt60;
+            f.y += f.vy * dt60;
 
             // Trail (pooled, skipped at high counts)
             if (fish.length <= 160) {
@@ -4498,8 +4500,8 @@
         const SIM_PARAM_DEFS = [
           // group, key, label, min, max, step, decimals (null = integer)
           { group: 'Population', key: 'FISH_RADIUS', label: 'Fish radius', min: 0.3, max: 4, step: 0.05, dec: 2 },
-          { group: 'Population', key: 'TARGET_FISH_COUNT', label: 'Target fish count', min: 10, max: 300, step: 1, dec: 0 },
-          { group: 'Population', key: 'SPAWN_INTERVAL_MS', label: 'Spawn interval', min: 100, max: 2000, step: 50, dec: 0 },
+          { group: 'Population', key: 'TARGET_FISH_COUNT', label: 'Target fish count', min: 10, max: 1000, step: 1, dec: 0 },
+          { group: 'Population', key: 'SPAWN_INTERVAL_MS', label: 'Spawn interval', min: 10, max: 2000, step: 10, dec: 0 },
 
           { group: 'Boids', key: 'SEPARATION_DIST', label: 'Separation distance', min: 4, max: 60, step: 1, dec: 0 },
           { group: 'Boids', key: 'ALIGN_DIST', label: 'Align distance', min: 8, max: 100, step: 1, dec: 0 },
@@ -4578,7 +4580,7 @@
           switch (key) {
             case 'FISH_RADIUS': FISH_RADIUS = v; break;
             case 'TARGET_FISH_COUNT': TARGET_FISH_COUNT = Math.max(0, Math.floor(v)); break;
-            case 'SPAWN_INTERVAL_MS': SPAWN_INTERVAL_MS = Math.max(50, v); break;
+            case 'SPAWN_INTERVAL_MS': SPAWN_INTERVAL_MS = Math.max(10, v); break;
             case 'SEPARATION_DIST': SEPARATION_DIST = v; break;
             case 'ALIGN_DIST': ALIGN_DIST = v; break;
             case 'COHESION_DIST': COHESION_DIST = v; break;
