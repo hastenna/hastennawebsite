@@ -2617,6 +2617,9 @@
         ).onfinish = () => number.remove();
       }
 
+      // How long one shrink-and-return cycle takes during hypermode (ms)
+      const HYPER_SHRINK_LOOP_MS = 500;
+
       // Quick shrink, then spring back; restarts on every click
       function squashShip() {
         byId('ship-image').animate(
@@ -2627,6 +2630,7 @@
 
       let hyperUntil = 0;
       let hyperMult = 1;
+      let hyperPulseAnim = null;
       const hyperActive = () => hyperUntil > Date.now();
       const miniShips = []; // persistent scout ships that bounce and bank up
 
@@ -2654,12 +2658,24 @@
         hyperUntil = Math.max(Date.now(), hyperUntil) + TUNING.hypermode.durationMs;
         document.body.classList.add('hyper');
         byId('hyper-badge').classList.add('show');
+        if (hyperPulseAnim) hyperPulseAnim.cancel();
+        const img = byId('ship-image');
+        if (img) {
+          hyperPulseAnim = img.animate(
+            [{ transform: 'scale(1)' }, { transform: 'scale(0.92)' }, { transform: 'scale(1)' }],
+            { duration: HYPER_SHRINK_LOOP_MS, iterations: Infinity, easing: 'ease-in-out' },
+          );
+        }
       }
       function endHyper() {
         hyperUntil = 0;
         hyperMult = 1;
         document.body.classList.remove('hyper');
         byId('hyper-badge').classList.remove('show');
+        if (hyperPulseAnim) {
+          hyperPulseAnim.cancel();
+          hyperPulseAnim = null;
+        }
       }
 
       // A scout ship drifts in now and then; catching one starts hypermode.
@@ -2806,20 +2822,16 @@
           state.nextScoutAt = Math.max(state.nextScoutAt + TUNING.scouts.intervalMs, Date.now() - TUNING.scouts.backlogLimitMs);
         }
 
-        // Hypermode auto-click — fixed interval so it is consistent
+        // Hypermode: exactly one click + one number per CPS interval. Never catch up in a burst.
         if (hyperActive()) {
-          const cps = getHyperAutoCps();
-          const interval = 1000 / Math.max(1, cps);
-          if (nextHyperClick === 0) nextHyperClick = now;
-          // Fire every due click (handles lag by catching up a few, but not dozens)
-          let fired = 0;
-          while (now >= nextHyperClick && fired < 8) {
-            nextHyperClick += interval;
-            fired++;
-            const mult = hyperMult;
-            const gain = clickPower().mul(mult);
+          const cps = Math.max(1, getHyperAutoCps());
+          const interval = 1000 / cps;
+          if (!nextHyperClick) nextHyperClick = now + interval;
+          if (now >= nextHyperClick) {
+            // Schedule the next one from now, not from the overdue time — prevents bursts
+            nextHyperClick = now + interval;
+            const gain = clickPower().mul(hyperMult);
             earn(gain);
-            // Always show a floating number so it feels responsive
             const ship = byId('ship-image');
             if (ship) {
               const box = ship.getBoundingClientRect();
@@ -2829,9 +2841,8 @@
                 gain,
               );
             }
-            squashShip();
+            updateUI();
           }
-          if (fired > 0) updateUI();
         } else {
           nextHyperClick = 0;
         }
