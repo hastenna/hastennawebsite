@@ -42,52 +42,32 @@
       }
       .layer {
         position: absolute;
-        inset: -4%;
-        width: 108%;
-        height: 108%;
-        background-image: url('hastennabanner.jpg');
-        background-size: cover;
-        background-position: center;
         transform-origin: center;
         transform: translate3d(0, 0, 0);
         backface-visibility: hidden;
         will-change: transform;
         contain: strict;
+        background-image: url('hastennabanner.jpg');
+        background-size: cover;
+        background-position: center;
       }
+      /* Bottom layer: ~1.2× larger, softer blur */
       #layer1 {
-        filter: brightness(0.45) blur(5px);
-        opacity: 0.3;
+        inset: -10%;
+        width: 120%;
+        height: 120%;
+        filter: brightness(0.5) blur(6px);
+        opacity: 0.45;
         z-index: 1;
       }
+      /* Top layer: slightly larger than viewport, sharper */
       #layer2 {
-        filter: brightness(0.55) blur(4px);
-        opacity: 0.4;
+        inset: -3%;
+        width: 106%;
+        height: 106%;
+        filter: brightness(0.95) contrast(1.08) saturate(1.1);
+        opacity: 0.92;
         z-index: 2;
-      }
-      #layer3 {
-        filter: brightness(0.65) blur(3px);
-        opacity: 0.5;
-        z-index: 3;
-      }
-      #layer4 {
-        filter: brightness(0.82) blur(1.5px);
-        opacity: 0.7;
-        z-index: 4;
-      }
-      #layer5 {
-        filter: brightness(0.9) blur(1px);
-        opacity: 0.85;
-        z-index: 5;
-      }
-      #layer6 {
-        filter: brightness(1) contrast(1.1);
-        opacity: 1;
-        z-index: 6;
-      }
-      #layer7 {
-        filter: brightness(1.05) contrast(1.15) saturate(1.2);
-        opacity: 0.9;
-        z-index: 7;
       }
 
       /* ===== Layout and panels ===== */
@@ -1187,11 +1167,6 @@
     <div id="container" aria-hidden="true">
       <div class="layer" id="layer1"></div>
       <div class="layer" id="layer2"></div>
-      <div class="layer" id="layer3"></div>
-      <div class="layer" id="layer4"></div>
-      <div class="layer" id="layer5"></div>
-      <div class="layer" id="layer6"></div>
-      <div class="layer" id="layer7"></div>
     </div>
     <div id="hyper-badge"></div>
     <main id="game-wrapper">
@@ -1300,7 +1275,7 @@
 </script>
     <script>
       /* ===== 1. Background parallax: layers drift opposite to the pointer ===== */
-      const layers = [0.08, 0.12, 0.18, 0.25, 0.35, 0.5, 0.7].map((depth, i) => ({
+      const layers = [0.22, 0.55].map((depth, i) => ({
         el: document.getElementById(`layer${i + 1}`),
         depth,
         x: 0,
@@ -2825,7 +2800,6 @@
       const STRIPE_SHIFT = 28.284; // one repeat of the 20px diagonal pattern (√2 * 20)
       const UI_REFRESH_MS = 100; // full shop/upgrade chrome refresh rate
       const shopCache = new Map(); // key -> {row, fill, timer}
-      const lastProgress = new Map(); // key -> last written progress percent
 
       function updateProgressBars(now) {
         for (const [key, item] of Object.entries(state.items)) {
@@ -2852,14 +2826,10 @@
               const phase = ((now % dur) / dur) * STRIPE_SHIFT;
               fill.style.setProperty('--stripe-shift', `${phase.toFixed(2)}px`);
             } else {
-              // Exact fraction of the current cycle — throttle writes
+              // Exact fraction of the current cycle — write every frame for smooth fill
               const p = Math.max(0, Math.min(1, item.progress / cycle));
-              const pct = (p * 100);
-              const prev = lastProgress.get(key) ?? -1;
-              if (Math.abs(pct - prev) > 0.4) {
-                lastProgress.set(key, pct);
-                fill.style.setProperty('--progress', `${pct.toFixed(2)}%`);
-              }
+              const pct = p * 100;
+              fill.style.setProperty('--progress', `${pct.toFixed(2)}%`);
             }
           }
 
@@ -3964,13 +3934,14 @@
             f.x += f.vx * dt * 60;
             f.y += f.vy * dt * 60;
 
-            // Trail
-            f.trail.push({ x: f.x, y: f.y });
-            if (f.trail.length > FISH_TRAIL_MAX) f.trail.shift();
+            // Trail (pooled)
+            f.trail.push(acquirePoint(f.x, f.y));
+            if (f.trail.length > FISH_TRAIL_MAX) releasePoint(f.trail.shift());
 
             // Catching (circular test)
             if (pd < pRadius && !exploding) {
-              // Eat
+              // Eat — release trail points first
+              while (f.trail.length) releasePoint(f.trail.pop());
               const grow = GROWTH_BASE + (Math.random() - 0.5) * GROWTH_RANDOM;
               predator.targetRadius = Math.max(PREDATOR_START_RADIUS, Math.min(Math.sqrt(width * height / Math.PI) * 1.2, predator.targetRadius + grow));
               predator.mass = predator.targetRadius * predator.targetRadius;
