@@ -494,26 +494,67 @@
         text-align: center;
         gap: 6px;
       }
-      .ship-name {
+      .ship-title {
+        display: flex;
+        align-items: center;
+        gap: 10px;
         width: 100%;
+        min-width: 0;
+        margin-bottom: 4px;
+        font-size: 0.88rem;
+        text-transform: uppercase;
+        letter-spacing: 3px;
+        color: var(--neon-red);
+        text-shadow: 0 0 8px var(--neon-glow);
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .ship-title::before,
+      .ship-title::after {
+        content: '';
+        flex: 1 1 0;
+        height: 1px;
+        min-width: 12px;
+        background: linear-gradient(
+          to left,
+          rgba(255, 26, 26, 0.55) 0%,
+          rgba(255, 26, 26, 0.45) 50%,
+          rgba(255, 26, 26, 0) 100%
+        );
+      }
+      .ship-title::after {
+        background: linear-gradient(
+          to right,
+          rgba(255, 26, 26, 0.55) 0%,
+          rgba(255, 26, 26, 0.45) 50%,
+          rgba(255, 26, 26, 0) 100%
+        );
+      }
+      .ship-name {
+        flex: 0 1 auto;
+        min-width: 0;
+        max-width: 100%;
+        width: auto;
         background: transparent;
         border: 0;
-        border-bottom: 1px dashed rgba(255, 26, 26, 0.3);
-        color: #fff;
+        color: var(--neon-red);
         font: inherit;
-        font-size: 0.95rem;
-        letter-spacing: 2px;
+        font-size: 0.88rem;
+        letter-spacing: 3px;
+        text-transform: uppercase;
         text-align: center;
-        padding: 4px 0 6px;
+        padding: 2px 4px;
+        text-shadow: 0 0 8px var(--neon-glow);
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       .ship-name::placeholder {
         color: #6b5555;
-        text-transform: none;
-        letter-spacing: 1px;
+        text-transform: uppercase;
+        letter-spacing: 2px;
       }
       .ship-name:focus {
         outline: none;
-        border-bottom-color: var(--neon-red);
       }
       .ship-panel .count {
         margin: 2px 0 0;
@@ -1121,15 +1162,17 @@
     <main id="game-wrapper">
       <div class="game-grid">
         <section class="panel ship-panel">
-          <input
-            class="ship-name"
-            id="ship-name"
-            maxlength="28"
-            spellcheck="false"
-            autocomplete="off"
-            aria-label="Ship name"
-            placeholder="Name your ship"
-          />
+          <div class="ship-title">
+            <input
+              class="ship-name"
+              id="ship-name"
+              maxlength="20"
+              spellcheck="false"
+              autocomplete="off"
+              aria-label="Ship name"
+              placeholder="Name your ship"
+            />
+          </div>
           <div class="count" id="signals-display">0</div>
           <div class="rate" id="sps-display">SPS: 0</div>
           <button class="ship-btn" id="click-btn" type="button" aria-label="Emit signal">
@@ -2452,7 +2495,10 @@
             byId('hyper-badge').textContent = `HYPERMODE ×${hyperMult} · ${getHyperAutoCps()} CPS · ${((hyperUntil - Date.now()) / 1000).toFixed(1)}s`;
         }
         const nameField = byId('ship-name');
-        if (document.activeElement !== nameField) nameField.value = state.shipName || '';
+        if (document.activeElement !== nameField) {
+          nameField.value = state.shipName || '';
+          fitShipName();
+        }
         updateAscendTooltip();
         updateShop();
         updateUpgrades();
@@ -2497,7 +2543,7 @@
           state.signals = big(saved.signals);
           if (valid(saved.taps)) state.taps = saved.taps;
           if (Array.isArray(saved.upgrades)) state.upgrades = saved.upgrades;
-          if (typeof saved.shipName === 'string') state.shipName = saved.shipName;
+          if (typeof saved.shipName === 'string') state.shipName = saved.shipName.slice(0, 20);
           let spent = new Decimal(0);
           for (const [key, item] of Object.entries(state.items)) {
             const old = saved.items?.[key];
@@ -2526,8 +2572,27 @@
       }
 
       /* ===== 8. Event listeners and startup ===== */
+      function fitShipName() {
+        const input = byId('ship-name');
+        if (!input) return;
+        const canvas = fitShipName.canvas || (fitShipName.canvas = document.createElement('canvas'));
+        const ctx = canvas.getContext('2d');
+        const style = getComputedStyle(input);
+        ctx.font = style.font;
+        const raw = input.value || input.placeholder || ' ';
+        const text = raw.toUpperCase();
+        const metrics = ctx.measureText(text);
+        const letterSpacing = parseFloat(style.letterSpacing) || 0;
+        const extra = letterSpacing * Math.max(0, text.length - 1);
+        const pad = 12;
+        const width = Math.ceil(metrics.width + extra + pad);
+        input.style.width = Math.max(40, width) + 'px';
+      }
+
       byId('ship-name').addEventListener('input', (event) => {
-        state.shipName = event.target.value.slice(0, 28);
+        state.shipName = event.target.value.slice(0, 20);
+        event.target.value = state.shipName;
+        fitShipName();
         updateDevButton();
       });
       byId('ship-name').addEventListener('change', saveGame);
@@ -2792,6 +2857,7 @@
 
       animateBackground();
       loadGame();
+      fitShipName();
       wireTradeBar();
       renderShop();
       // Re-order shop items if the viewport crosses the 1-col / 2-col breakpoint
