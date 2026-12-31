@@ -52,24 +52,25 @@
         transform: translate3d(0, 0, 0);
         backface-visibility: hidden;
         will-change: transform;
+        contain: strict;
       }
       #layer1 {
-        filter: brightness(0.4) blur(8px);
+        filter: brightness(0.45) blur(5px);
         opacity: 0.3;
         z-index: 1;
       }
       #layer2 {
-        filter: brightness(0.5) blur(6px);
+        filter: brightness(0.55) blur(4px);
         opacity: 0.4;
         z-index: 2;
       }
       #layer3 {
-        filter: brightness(0.6) blur(4px);
+        filter: brightness(0.65) blur(3px);
         opacity: 0.5;
         z-index: 3;
       }
       #layer4 {
-        filter: brightness(0.8) blur(2px);
+        filter: brightness(0.82) blur(1.5px);
         opacity: 0.7;
         z-index: 4;
       }
@@ -765,7 +766,7 @@
         align-items: center;
         overflow-x: auto;
         overflow-y: hidden;
-        min-height: 0;
+        min-height: 52px; /* keep height even when empty so panel doesn't collapse */
         padding: 2px 2px 6px 2px;
         scrollbar-width: thin;
         scrollbar-color: var(--border-red) transparent;
@@ -846,14 +847,6 @@
         font-size: 0.66rem;
         color: var(--neon-red);
       }
-      .installed-count {
-        margin-top: 4px;
-        padding-top: 0;
-        font-size: 0.62rem;
-        color: var(--text-muted);
-        text-align: center;
-        flex-shrink: 0;
-      }
       #up-panel {
         padding: 10px 12px 8px;
       }
@@ -889,6 +882,7 @@
         filter: drop-shadow(0 0 14px var(--neon-glow));
         -webkit-tap-highlight-color: transparent;
         touch-action: manipulation;
+        will-change: transform;
       }
       .mini-ship img {
         display: block;
@@ -1256,7 +1250,6 @@
         <section class="panel" id="up-panel">
           <h2>Upgrades</h2>
           <div class="upgrade-grid" id="upgrade-grid"></div>
-          <div class="installed-count" id="installed-count"></div>
         </section>
         <section class="panel" id="sim-panel">
           <canvas id="sim-canvas"></canvas>
@@ -1334,8 +1327,7 @@
         }
       });
 
-      function animateBackground() {
-        requestAnimationFrame(animateBackground);
+      function updateBackground() {
         const recenter = Date.now() - lastMoveTime > 3000;
         for (const layer of layers) {
           const targetX = recenter ? 0 : -(mouseX - window.innerWidth / 2) * layer.depth * 0.15;
@@ -1764,18 +1756,6 @@
             unit: 'lifetime signals',
           });
         }
-        for (const h of TUNING.hyperUpgrades) {
-          UPGRADES.push({
-            id: h.id,
-            name: h.name,
-            desc: `Hypermode auto-click +${h.cps} CPS`,
-            goal: h.goal,
-            cost: h.cost,
-            effect: { hyperCps: h.cps },
-            source: lifetime,
-            unit: 'lifetime signals',
-          });
-        }
       }
       buildUpgrades();
 
@@ -1885,8 +1865,13 @@
         if (tradeQty === 'max') return item.owned;
         return Math.min(clampTradeQty(tradeQty), item.owned);
       }
+      const cycleCache = new Map();
       function getCycleMs(item) {
-        return activeEffects().reduce((ms, e) => ms * (e.speed ?? 1), item.interval * 1000) / speedMultiplier(item);
+        const key = item.name; // unique enough
+        if (cycleCache.has(key)) return cycleCache.get(key);
+        const ms = activeEffects().reduce((ms, e) => ms * (e.speed ?? 1), item.interval * 1000) / speedMultiplier(item);
+        cycleCache.set(key, ms);
+        return ms;
       }
       // Signals one unit of a module emits per cycle, after upgrades
       function getPower(key) {
@@ -1906,10 +1891,6 @@
         new Decimal(u.effect.fixed ?? (state.spawned[u.id] ??= clickReward(u.effect.click)));
       function clickPower() {
         return state.clickBonus.add(TUNING.clicking.baseClick).mul(ascendMult()).floor();
-      }
-      // Auto-clicks per second while hypermode is active (base 10 + upgrades)
-      function getHyperAutoCps() {
-        return TUNING.hypermode.baseAutoCps + activeEffects().reduce((sum, e) => sum + (e.hyperCps ?? 0), 0);
       }
       function getSignalsPerSecond() {
         return Object.entries(state.items).reduce(
@@ -2288,10 +2269,15 @@
             if (idx < keys.length) ordered.push(keys[idx]);
           }
         }
+        shopCache.clear();
         for (const key of ordered) {
-          list.append(
-            createRow(`shop-${key}`, `btn-${key}`, key, () => buyModule(key)),
-          );
+          const row = createRow(`shop-${key}`, `btn-${key}`, key, () => buyModule(key));
+          list.append(row);
+          shopCache.set(key, {
+            row,
+            fill: row.querySelector('.shop-rate-fill'),
+            timer: row.querySelector('.shop-timer'),
+          });
         }
       }
       function updateShop() {
@@ -2385,7 +2371,7 @@
           '<circle cx="4" cy="4.5" r="1.4"/><circle cx="9" cy="4.5" r="1.4"/><circle cx="14" cy="4.5" r="1.4"/><circle cx="4" cy="10.5" r="1.4"/><circle cx="9" cy="10.5" r="1.4"/><circle cx="14" cy="10.5" r="1.4"/>',
       };
       function upgradeIcon(effect) {
-        const kind = effect.click || effect.hyperCps
+        const kind = effect.click
           ? 'tap'
           : effect.speed
           ? 'speed'
@@ -2442,6 +2428,16 @@
         if (signature !== upgradeSignature) {
           upgradeSignature = signature;
           hideUpgradePopup();
+
+          // FLIP: record positions of tiles that will remain, before reflow
+          const oldPositions = new Map();
+          for (const u of ready) {
+            const existing = tiles.get(u.id);
+            if (existing && existing.isConnected) {
+              oldPositions.set(u.id, existing.getBoundingClientRect());
+            }
+          }
+
           const entering = [];
           grid.replaceChildren(
             ...ready.map((u) => {
@@ -2462,7 +2458,7 @@
               tile.addEventListener('focus', () => showUpgradePopup(u, tile));
               tile.addEventListener('mouseleave', hideUpgradePopup);
               tile.addEventListener('blur', hideUpgradePopup);
-              // Newly unlocked upgrades rise from the bottom of the panel
+              // Newly unlocked upgrades slide in from the right
               if (!seenUpgrades.has(u.id)) {
                 seenUpgrades.add(u.id);
                 tile.classList.add('enter');
@@ -2471,40 +2467,60 @@
               return tile;
             }),
           );
-          // After layout: tiles start at the bottom of the Upgrades panel (or just
-          // below it) and rise the full height into their grid slot
-          if (entering.length) {
-            requestAnimationFrame(() => {
-              // Use the tall upgrade area (title → installed count), not the tile row
-              const panel = grid.closest('.panel') || grid;
-              const area = grid.getBoundingClientRect();
-              const panelBox = panel.getBoundingClientRect();
-              // Start at the bottom of the large Upgrades window (slightly past the edge)
-              const floor = Math.max(area.bottom, panelBox.bottom) + 24;
-              entering.forEach((tile, i) => {
-                const slot = tile.getBoundingClientRect().top;
-                const rise = Math.max(48, Math.min(120, floor - slot));
-                tile.style.transform = `translateY(${rise}px)`;
-                tile.style.opacity = '0';
-                tile.animate(
-                  [
-                    { transform: `translateY(${rise}px)`, opacity: 0 },
-                    { transform: 'translateY(0)', opacity: 1 },
-                  ],
-                  {
-                    duration: 3000,
-                    delay: i * 120,
-                    easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-                    fill: 'forwards',
-                  },
-                ).onfinish = () => {
-                  tile.classList.remove('enter');
-                  tile.style.opacity = '';
-                  tile.style.transform = '';
-                };
-              });
+
+          // Animate remaining tiles sliding into their new positions (FLIP)
+          // and new ones sliding in from the right
+          requestAnimationFrame(() => {
+            // New upgrades: slide in from the right
+            entering.forEach((tile, i) => {
+              const slide = 180; // start further to the right
+              tile.style.transform = `translateX(${slide}px)`;
+              tile.style.opacity = '0';
+              tile.animate(
+                [
+                  { transform: `translateX(${slide}px)`, opacity: 0 },
+                  { transform: 'translateX(0)', opacity: 1 },
+                ],
+                {
+                  duration: 600,
+                  delay: i * 80,
+                  easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                  fill: 'forwards',
+                },
+              ).onfinish = () => {
+                tile.classList.remove('enter');
+                tile.style.opacity = '';
+                tile.style.transform = '';
+              };
             });
-          }
+
+            // Remaining tiles: slide from old position to new (closes gap when one is bought)
+            for (const u of ready) {
+              const tile = tiles.get(u.id);
+              if (!tile || entering.includes(tile)) continue;
+              const oldBox = oldPositions.get(u.id);
+              if (!oldBox) continue;
+              const newBox = tile.getBoundingClientRect();
+              const dx = oldBox.left - newBox.left;
+              const dy = oldBox.top - newBox.top;
+              if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+              // Invert: start at the old offset, animate to natural position
+              tile.style.transform = `translate(${dx}px, ${dy}px)`;
+              tile.animate(
+                [
+                  { transform: `translate(${dx}px, ${dy}px)` },
+                  { transform: 'translate(0, 0)' },
+                ],
+                {
+                  duration: 400,
+                  easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                  fill: 'forwards',
+                },
+              ).onfinish = () => {
+                tile.style.transform = '';
+              };
+            }
+          });
         }
 
         for (const u of ready) {
@@ -2512,10 +2528,10 @@
           if (!tile) continue;
           tile.classList.toggle('poor', state.signals.lt(u.cost));
         }
-        byId('installed-count').textContent = `Installed: ${UPGRADES.filter((u) => owns(u.id)).length}`;
       }
 
       function updateUI() {
+        cycleCache.clear(); // invalidate on UI refresh
         const count = format(state.signals);
         const display = byId('signals-display');
         display.textContent = count;
@@ -2536,7 +2552,7 @@
         if (hyperUntil) {
           if (Date.now() >= hyperUntil) endHyper();
           else
-            byId('hyper-badge').textContent = `HYPERMODE ×${hyperMult} · ${getHyperAutoCps()} CPS · ${((hyperUntil - Date.now()) / 1000).toFixed(1)}s`;
+            byId('hyper-badge').textContent = `HYPERMODE ×${hyperMult} · ${((hyperUntil - Date.now()) / 1000).toFixed(1)}s`;
         }
         const nameField = byId('ship-name');
         if (document.activeElement !== nameField) {
@@ -2808,13 +2824,14 @@
       const FAST_CYCLE_MS = 100; // under this: solid bar + racing stripes
       const STRIPE_SHIFT = 28.284; // one repeat of the 20px diagonal pattern (√2 * 20)
       const UI_REFRESH_MS = 100; // full shop/upgrade chrome refresh rate
+      const shopCache = new Map(); // key -> {row, fill, timer}
+      const lastProgress = new Map(); // key -> last written progress percent
 
       function updateProgressBars(now) {
         for (const [key, item] of Object.entries(state.items)) {
-          const row = byId(`shop-${key}`);
-          if (!row) continue;
-          const fill = row.querySelector('.shop-rate-fill');
-          const timer = row.querySelector('.shop-timer');
+          const cached = shopCache.get(key);
+          if (!cached) continue;
+          const { row, fill, timer } = cached;
           if (item.owned === 0) {
             if (fill) fill.style.setProperty('--progress', '0%');
             if (timer) timer.textContent = '—';
@@ -2835,9 +2852,14 @@
               const phase = ((now % dur) / dur) * STRIPE_SHIFT;
               fill.style.setProperty('--stripe-shift', `${phase.toFixed(2)}px`);
             } else {
-              // Exact fraction of the current cycle — updated every frame
+              // Exact fraction of the current cycle — throttle writes
               const p = Math.max(0, Math.min(1, item.progress / cycle));
-              fill.style.setProperty('--progress', `${(p * 100).toFixed(3)}%`);
+              const pct = (p * 100);
+              const prev = lastProgress.get(key) ?? -1;
+              if (Math.abs(pct - prev) > 0.4) {
+                lastProgress.set(key, pct);
+                fill.style.setProperty('--progress', `${pct.toFixed(2)}%`);
+              }
             }
           }
 
@@ -2854,9 +2876,7 @@
 
       let previousFrame = performance.now();
       let lastUiRefresh = 0;
-      let nextHyperClick = 0;
-      function gameLoop(now) {
-        requestAnimationFrame(gameLoop);
+      function updateGame(now) {
         // Cap a single step so a long background tab doesn't soft-lock
         const delta = Math.min(now - previousFrame, 60 * 60 * 1000);
         previousFrame = now;
@@ -2866,55 +2886,43 @@
           state.nextScoutAt = Math.max(state.nextScoutAt + TUNING.scouts.intervalMs, Date.now() - TUNING.scouts.backlogLimitMs);
         }
 
-        // Hypermode: exactly one click + one number per CPS interval. Never catch up in a burst.
-        if (hyperActive()) {
-          const cps = Math.max(1, getHyperAutoCps());
-          const interval = 1000 / cps;
-          if (!nextHyperClick) nextHyperClick = now + interval;
-          if (now >= nextHyperClick) {
-            // Schedule the next one from now, not from the overdue time — prevents bursts
-            nextHyperClick = now + interval;
-            const gain = clickPower().mul(hyperMult);
-            earn(gain);
-            const ship = byId('ship-image');
-            if (ship) {
-              const box = ship.getBoundingClientRect();
-              showFloatingNumber(
-                box.left + box.width * (0.25 + Math.random() * 0.5),
-                box.top + box.height * (0.25 + Math.random() * 0.5),
-                gain,
-              );
-            }
-            updateUI();
-          }
-        } else {
-          nextHyperClick = 0;
-        }
-
         // Persistent bouncing scout ships
         updateMiniShips(delta);
 
         // Progress fills track the sim every frame for smoothness
         updateProgressBars(now);
 
-        // Heavier chrome (costs, SPS labels, upgrades) at a lower rate
-        if (now - lastUiRefresh >= UI_REFRESH_MS) {
+        // Heavier chrome less often during hypermode so the number stream stays even
+        const refreshMs = hyperActive() ? 350 : UI_REFRESH_MS;
+        if (now - lastUiRefresh >= refreshMs) {
           lastUiRefresh = now;
           updateUI();
         }
       }
       addEventListener('error', (e) => e.error && notify(`Game error: ${e.message}`));
-      requestAnimationFrame(gameLoop);
       setInterval(saveGame, 5000);
 
       document.addEventListener('visibilitychange', saveGame);
       window.addEventListener('pagehide', saveGame);
       window.addEventListener('beforeunload', saveGame);
 
-      animateBackground();
       loadGame();
       fitShipName();
       wireTradeBar();
+      // Horizontal scroll of upgrades with mouse wheel
+      const upgradeGrid = byId('upgrade-grid');
+      if (upgradeGrid) {
+        upgradeGrid.addEventListener(
+          'wheel',
+          (e) => {
+            if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+              e.preventDefault();
+              upgradeGrid.scrollLeft += e.deltaY;
+            }
+          },
+          { passive: false },
+        );
+      }
       renderShop();
       // Re-order shop items if the viewport crosses the 1-col / 2-col breakpoint
       let lastCols = window.innerWidth <= 520 ? 1 : 2;
@@ -2929,6 +2937,15 @@
       updateUI();
       for (let i = 0; i < state.scouts; i++) spawnMiniShip();
       saveGame();
+
+      // ===== Unified animation loop =====
+      function masterLoop(now) {
+        requestAnimationFrame(masterLoop);
+        updateBackground();
+        updateGame(now);
+        if (typeof window.updateSim === 'function') window.updateSim(now);
+      }
+      requestAnimationFrame(masterLoop);
 
       byId('click-btn').addEventListener('keydown', (e) => e.repeat && e.preventDefault());
 
@@ -3622,7 +3639,7 @@
     </script>
 
     <script>
-      // ===== Autonomous combat simulation (themed, no HUD text) =====
+      // ===== Autonomous shepherding simulation: soft-body predator + school of fish =====
       (function initSim() {
         const canvas = document.getElementById('sim-canvas');
         if (!canvas) return;
@@ -3638,244 +3655,497 @@
         ro.observe(canvas.parentElement);
         resize();
 
-        const CONFIG = {
-          spawnCost: 22,
-          matterRate: 0.38,
-          maxUnitsPerFaction: 48,
-          unitSpeed: 1.8,
-          turnRate: 0.09,
-          fireRange: 140,
-          fireCooldown: 32,
-          laserSpeed: 6.2
-        };
+        // ===== Tunable constants (easy to adjust) =====
+        const FISH_RADIUS = 1.2;
+        const PREDATOR_START_RADIUS = FISH_RADIUS * 2;
+        const TARGET_FISH_COUNT = 90;
+        const SPAWN_INTERVAL_MS = 500;
 
-        const FACTIONS = {
-          probe: { color: '#ff1a1a', glow: 'rgba(255, 26, 26, 0.7)', matter: 90, kills: 0 },
-          swarm: { color: '#ff5555', glow: 'rgba(255, 80, 80, 0.55)', matter: 90, kills: 0 }
-        };
+        // Boids
+        const SEPARATION_DIST = 16;
+        const ALIGN_DIST = 32;
+        const COHESION_DIST = 42;
+        const SEPARATION_WEIGHT = 1.7;
+        const ALIGN_WEIGHT = 0.07;
+        const COHESION_WEIGHT = 0.012;
+        const WALL_MARGIN = 22;
+        const WALL_FORCE = 0.20;
+        const PREDATOR_REPEL_DIST = 58;
+        const PREDATOR_REPEL_STRENGTH = 3.8;
+        const SUCTION_STRENGTH = 1.6; // mild inward pull just outside the dense avoidance
+        const MAX_FISH_SPEED = 2.43;
+        const FISH_DRAG = 0.982;
 
-        const state = {
-          tick: 0,
-          units: [],
-          lasers: [],
-          particles: []
-        };
+        // Spatial grid for neighbor queries
+        const CELL_SIZE = COHESION_DIST;
+        const grid = new Map();
+        const neighborOut = []; // reused neighbor list
+        const pointPool = []; // simple point object pool for trails
+        function acquirePoint(x, y) {
+          const p = pointPool.pop() || { x: 0, y: 0 };
+          p.x = x; p.y = y;
+          return p;
+        }
+        function releasePoint(p) { pointPool.push(p); }
 
-        class Drone {
-          constructor(faction) {
-            this.faction = faction;
-            const isProbe = faction === 'probe';
-            this.x = isProbe
-              ? Math.random() * (width * 0.22) + 16
-              : width - (Math.random() * (width * 0.22) + 16);
-            this.y = Math.random() * (height - 40) + 20;
-            this.angle = isProbe ? 0 : Math.PI;
-            this.speed = CONFIG.unitSpeed * (0.85 + Math.random() * 0.3);
-            this.hp = 3;
-            this.cooldown = Math.floor(Math.random() * CONFIG.fireCooldown);
-            this.radius = 5;
+        function rebuildGrid() {
+          grid.clear();
+          for (const f of fish) {
+            if (f.flinging) continue;
+            const cx = Math.floor(f.x / CELL_SIZE);
+            const cy = Math.floor(f.y / CELL_SIZE);
+            const key = cx + ',' + cy;
+            let cell = grid.get(key);
+            if (!cell) {
+              cell = [];
+              grid.set(key, cell);
+            }
+            cell.push(f);
           }
+        }
 
-          update() {
-            let nearest = null;
-            let minDist = Infinity;
-            let sepX = 0, sepY = 0;
-
-            for (const other of state.units) {
-              if (other === this) continue;
-              const dx = other.x - this.x;
-              const dy = other.y - this.y;
-              const dist = Math.hypot(dx, dy);
-
-              if (other.faction !== this.faction) {
-                if (dist < minDist) {
-                  minDist = dist;
-                  nearest = other;
-                }
-              } else if (dist < 22 && dist > 0) {
-                sepX -= (dx / dist) * 1.2;
-                sepY -= (dy / dist) * 1.2;
+        function getNeighbors(f) {
+          const cx = Math.floor(f.x / CELL_SIZE);
+          const cy = Math.floor(f.y / CELL_SIZE);
+          neighborOut.length = 0;
+          for (let ox = -1; ox <= 1; ox++) {
+            for (let oy = -1; oy <= 1; oy++) {
+              const cell = grid.get((cx + ox) + ',' + (cy + oy));
+              if (cell) {
+                for (let i = 0; i < cell.length; i++) neighborOut.push(cell[i]);
               }
             }
+          }
+          return neighborOut;
+        }
 
-            let targetAngle = this.angle;
-            if (nearest) {
-              const desired = Math.atan2(
-                nearest.y - this.y + sepY * 12,
-                nearest.x - this.x + sepX * 12
+        // Soft-body predator
+        const CENTROID_DAMPING = 0.96;
+
+        // Predator movement
+        const BASE_ACCELERATION = 0.46;
+        const BASE_MAX_SPEED = 2.64;
+        const TURN_RATE_BASE = 0.18;
+
+        // Growth
+        const GROWTH_BASE = 0.055;
+        const GROWTH_RANDOM = 0.03;
+                // Explosion
+        const EXPLOSION_AREA_FRACTION = 0.98;
+
+        // Trails & visuals (toned down ~30%)
+        const FISH_TRAIL_MAX = 6;
+        const FISH_TRAIL_OPACITY = 0.22;
+        const PREDATOR_GLOW_BASE = 12;
+        const EAT_FLASH_DURATION = 180;
+
+        // Flung fish after explosion
+        const FLING_BOUNCE_MIN = 1;
+        const FLING_BOUNCE_MAX = 3;
+        const FLING_ENERGY_LOSS = 0.72;
+
+        // ===== State =====
+        let fish = [];
+        let predator = null;
+        let lastSpawn = 0;
+        let eatFlash = 0;
+        let exploding = false;
+        let explosionTimer = 0;
+
+        class Fish {
+          constructor(x, y, vx, vy) {
+            this.x = x;
+            this.y = y;
+            this.vx = vx;
+            this.vy = vy;
+            this.trail = [];
+            this.flinging = false;
+            this.bouncesLeft = 0;
+          }
+        }
+
+        function createPredator(cx, cy, radius) {
+          return {
+            targetRadius: radius,
+            currentRadius: radius,
+            cx,
+            cy,
+            vx: 0,
+            vy: 0,
+            angle: 0,
+            trail: [],
+            mass: radius * radius
+          };
+        }
+
+        function resetPredator() {
+          const cx = width / 2;
+          const cy = height / 2;
+          predator = createPredator(cx, cy, PREDATOR_START_RADIUS);
+          exploding = false;
+          explosionTimer = 0;
+        }
+
+        function spawnFishFromEdge() {
+          const side = Math.floor(Math.random() * 4);
+          const speed = 1.3 + Math.random() * 0.9;
+          let x, y, vx, vy;
+          if (side === 0) {
+            x = -6; y = Math.random() * height;
+            vx = speed; vy = (Math.random() - 0.5) * 0.7;
+          } else if (side === 1) {
+            x = width + 6; y = Math.random() * height;
+            vx = -speed; vy = (Math.random() - 0.5) * 0.7;
+          } else if (side === 2) {
+            x = Math.random() * width; y = -6;
+            vx = (Math.random() - 0.5) * 0.7; vy = speed;
+          } else {
+            x = Math.random() * width; y = height + 6;
+            vx = (Math.random() - 0.5) * 0.7; vy = -speed;
+          }
+          fish.push(new Fish(x, y, vx, vy));
+        }
+
+        function spawnExtraToTarget() {
+          while (fish.length < TARGET_FISH_COUNT) {
+            // Some near center low speed, some flung
+            if (Math.random() < 0.45) {
+              const a = Math.random() * Math.PI * 2;
+              const dist = 20 + Math.random() * 40;
+              const f = new Fish(
+                predator.cx + Math.cos(a) * dist,
+                predator.cy + Math.sin(a) * dist,
+                Math.cos(a) * (0.4 + Math.random() * 0.6),
+                Math.sin(a) * (0.4 + Math.random() * 0.6)
               );
-              let diff = desired - this.angle;
-              while (diff > Math.PI) diff -= Math.PI * 2;
-              while (diff < -Math.PI) diff += Math.PI * 2;
-              this.angle += Math.sign(diff) * Math.min(Math.abs(diff), CONFIG.turnRate);
-
-              if (minDist < CONFIG.fireRange && Math.abs(diff) < 0.4 && this.cooldown <= 0) {
-                this.fire();
-                this.cooldown = CONFIG.fireCooldown;
-              }
+              f.flinging = true;
+              f.bouncesLeft = FLING_BOUNCE_MIN + Math.floor(Math.random() * (FLING_BOUNCE_MAX - FLING_BOUNCE_MIN + 1));
+              fish.push(f);
             } else {
-              this.angle += (Math.random() - 0.5) * 0.04;
+              spawnFishFromEdge();
+            }
+          }
+        }
+
+        function updatePredatorMovement(dt, target) {
+          if (!fish.length) return;
+          const dx = target.x - predator.cx;
+          const dy = target.y - predator.cy;
+          const dist = Math.hypot(dx, dy) || 1;
+          const desiredAngle = Math.atan2(dy, dx);
+
+          // Constant agility (no size penalty)
+          const accel = BASE_ACCELERATION;
+          const turnRate = TURN_RATE_BASE;
+          const maxSpeed = BASE_MAX_SPEED;
+
+          // Smooth steering
+          let angleDiff = desiredAngle - predator.angle;
+          while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+          while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+          predator.angle += Math.max(-turnRate, Math.min(turnRate, angleDiff)) * dt * 60;
+
+          // Accelerate in facing direction
+          predator.vx += Math.cos(predator.angle) * accel * dt * 60;
+          predator.vy += Math.sin(predator.angle) * accel * dt * 60;
+
+          // Cap speed
+          const sp = Math.hypot(predator.vx, predator.vy);
+          if (sp > maxSpeed) {
+            predator.vx = (predator.vx / sp) * maxSpeed;
+            predator.vy = (predator.vy / sp) * maxSpeed;
+          }
+
+          predator.vx *= Math.pow(CENTROID_DAMPING, dt * 60);
+          predator.vy *= Math.pow(CENTROID_DAMPING, dt * 60);
+
+          // Move center
+          predator.cx += predator.vx * dt * 60;
+          predator.cy += predator.vy * dt * 60;
+
+          // Hard wall clamp — cannot leave the canvas
+          const r = predator.currentRadius;
+          if (predator.cx < r) { predator.cx = r; predator.vx = Math.abs(predator.vx) * 0.4; }
+          if (predator.cx > width - r) { predator.cx = width - r; predator.vx = -Math.abs(predator.vx) * 0.4; }
+          if (predator.cy < r) { predator.cy = r; predator.vy = Math.abs(predator.vy) * 0.4; }
+          if (predator.cy > height - r) { predator.cy = height - r; predator.vy = -Math.abs(predator.vy) * 0.4; }
+
+          // Keep visual radius locked to target (no blob)
+          predator.currentRadius = predator.targetRadius;
+        }
+
+        function updateFish(dt) {
+          const pRadius = predator.currentRadius + FISH_RADIUS * 0.4;
+          rebuildGrid();
+          for (let i = fish.length - 1; i >= 0; i--) {
+            const f = fish[i];
+            if (f.flinging) {
+              // Simple velocity reflection with energy loss
+              f.x += f.vx * dt * 60;
+              f.y += f.vy * dt * 60;
+              let bounced = false;
+              if (f.x < FISH_RADIUS) { f.x = FISH_RADIUS; f.vx = Math.abs(f.vx) * FLING_ENERGY_LOSS; bounced = true; }
+              if (f.x > width - FISH_RADIUS) { f.x = width - FISH_RADIUS; f.vx = -Math.abs(f.vx) * FLING_ENERGY_LOSS; bounced = true; }
+              if (f.y < FISH_RADIUS) { f.y = FISH_RADIUS; f.vy = Math.abs(f.vy) * FLING_ENERGY_LOSS; bounced = true; }
+              if (f.y > height - FISH_RADIUS) { f.y = height - FISH_RADIUS; f.vy = -Math.abs(f.vy) * FLING_ENERGY_LOSS; bounced = true; }
+              if (bounced) f.bouncesLeft--;
+              if (f.bouncesLeft <= 0) f.flinging = false;
+              // Trail
+              f.trail.push(acquirePoint(f.x, f.y));
+              if (f.trail.length > FISH_TRAIL_MAX) releasePoint(f.trail.shift());
+              continue;
             }
 
-            if (this.cooldown > 0) this.cooldown--;
-
-            this.x += Math.cos(this.angle) * this.speed;
-            this.y += Math.sin(this.angle) * this.speed;
-
-            const margin = 14;
-            if (this.x < margin) this.angle = 0;
-            if (this.x > width - margin) this.angle = Math.PI;
-            if (this.y < margin) this.angle = Math.PI / 2;
-            if (this.y > height - margin) this.angle = -Math.PI / 2;
-          }
-
-          fire() {
-            state.lasers.push({
-              faction: this.faction,
-              x: this.x + Math.cos(this.angle) * 7,
-              y: this.y + Math.sin(this.angle) * 7,
-              vx: Math.cos(this.angle) * CONFIG.laserSpeed,
-              vy: Math.sin(this.angle) * CONFIG.laserSpeed,
-              life: 28
-            });
-          }
-
-          draw() {
-            const f = FACTIONS[this.faction];
-            ctx.save();
-            ctx.translate(this.x, this.y);
-            ctx.rotate(this.angle);
-            ctx.strokeStyle = f.color;
-            ctx.shadowColor = f.color;
-            ctx.shadowBlur = 6;
-            ctx.lineWidth = 1.4;
-            ctx.beginPath();
-            // Small arrowhead drone matching the neon theme
-            ctx.moveTo(8, 0);
-            ctx.lineTo(-5, 4);
-            ctx.lineTo(-3, 0);
-            ctx.lineTo(-5, -4);
-            ctx.closePath();
-            ctx.stroke();
-            // Core glow
-            ctx.fillStyle = f.color;
-            ctx.globalAlpha = 0.55;
-            ctx.beginPath();
-            ctx.arc(1, 0, 2, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
-            ctx.globalAlpha = 1;
-            ctx.shadowBlur = 0;
-          }
-        }
-
-        function spawnExplosion(x, y, color) {
-          for (let i = 0; i < 9; i++) {
-            const angle = Math.random() * Math.PI * 2;
-            const speed = Math.random() * 2.2 + 0.4;
-            state.particles.push({
-              x, y,
-              vx: Math.cos(angle) * speed,
-              vy: Math.sin(angle) * speed,
-              life: 16 + Math.random() * 8,
-              color
-            });
-          }
-        }
-
-        function spawnLogic() {
-          ['probe', 'swarm'].forEach(f => {
-            const fs = FACTIONS[f];
-            fs.matter += CONFIG.matterRate;
-            const count = state.units.filter(u => u.faction === f).length;
-            if (fs.matter >= CONFIG.spawnCost && count < CONFIG.maxUnitsPerFaction) {
-              fs.matter -= CONFIG.spawnCost;
-              state.units.push(new Drone(f));
+            // Classic Boids (spatial grid)
+            let sepX = 0, sepY = 0, sepN = 0;
+            let alX = 0, alY = 0, alN = 0;
+            let coX = 0, coY = 0, coN = 0;
+            const neighbors = getNeighbors(f);
+            const SEP2 = SEPARATION_DIST * SEPARATION_DIST;
+            const ALN2 = ALIGN_DIST * ALIGN_DIST;
+            const COH2 = COHESION_DIST * COHESION_DIST;
+            for (const o of neighbors) {
+              if (o === f || o.flinging) continue;
+              const dx = o.x - f.x, dy = o.y - f.y;
+              const d2 = dx * dx + dy * dy;
+              if (d2 < SEP2 && d2 > 0) {
+                const d = Math.sqrt(d2);
+                sepX -= dx / d; sepY -= dy / d; sepN++;
+              }
+              if (d2 < ALN2) { alX += o.vx; alY += o.vy; alN++; }
+              if (d2 < COH2) { coX += o.x; coY += o.y; coN++; }
             }
-          });
+            let fx = 0, fy = 0;
+            if (sepN) { fx += (sepX / sepN) * SEPARATION_WEIGHT; fy += (sepY / sepN) * SEPARATION_WEIGHT; }
+            if (alN) {
+              alX /= alN; alY /= alN;
+              fx += (alX - f.vx) * ALIGN_WEIGHT;
+              fy += (alY - f.vy) * ALIGN_WEIGHT;
+            }
+            if (coN) {
+              coX /= coN; coY /= coN;
+              fx += (coX - f.x) * COHESION_WEIGHT;
+              fy += (coY - f.y) * COHESION_WEIGHT;
+            }
+
+            // Soft wall repulsion — cannot pass through edges
+            if (f.x < WALL_MARGIN) fx += (WALL_MARGIN - f.x) * WALL_FORCE;
+            if (f.x > width - WALL_MARGIN) fx -= (f.x - (width - WALL_MARGIN)) * WALL_FORCE;
+            if (f.y < WALL_MARGIN) fy += (WALL_MARGIN - f.y) * WALL_FORCE;
+            if (f.y > height - WALL_MARGIN) fy -= (f.y - (height - WALL_MARGIN)) * WALL_FORCE;
+
+            // Predator repulsion — strong at distance, fades to zero near the eat radius
+            const pdx = f.x - predator.cx, pdy = f.y - predator.cy;
+            const pd = Math.hypot(pdx, pdy);
+            const eatR = predator.currentRadius + FISH_RADIUS * 0.5;
+            const inner = Math.max(eatR * 1.15, 8);
+            if (pd < PREDATOR_REPEL_DIST && pd > inner) {
+              const t = (PREDATOR_REPEL_DIST - pd) / (PREDATOR_REPEL_DIST - inner);
+              const str = t * t * PREDATOR_REPEL_STRENGTH; // quadratic so it weakens faster as it closes
+              fx += (pdx / pd) * str;
+              fy += (pdy / pd) * str;
+            }
+
+            // Small suction field — just bigger than the dense avoidance core
+            const suctionR = Math.max(inner * 1.35, eatR * 1.6);
+            if (pd < suctionR && pd > eatR * 0.7) {
+              const pull = (1 - pd / suctionR) * SUCTION_STRENGTH;
+              fx -= (pdx / pd) * pull;
+              fy -= (pdy / pd) * pull;
+            }
+
+            f.vx += fx * dt * 60;
+            f.vy += fy * dt * 60;
+            const sp = Math.hypot(f.vx, f.vy);
+            if (sp > MAX_FISH_SPEED) { f.vx = f.vx / sp * MAX_FISH_SPEED; f.vy = f.vy / sp * MAX_FISH_SPEED; }
+            const drag = Math.pow(FISH_DRAG, Math.min(dt * 60, 3)); // computed once, capped
+            f.vx *= drag;
+            f.vy *= drag;
+            f.x += f.vx * dt * 60;
+            f.y += f.vy * dt * 60;
+
+            // Trail
+            f.trail.push({ x: f.x, y: f.y });
+            if (f.trail.length > FISH_TRAIL_MAX) f.trail.shift();
+
+            // Catching (circular test)
+            if (pd < pRadius && !exploding) {
+              // Eat
+              const grow = GROWTH_BASE + (Math.random() - 0.5) * GROWTH_RANDOM;
+              predator.targetRadius = Math.max(PREDATOR_START_RADIUS, Math.min(Math.sqrt(width * height / Math.PI) * 1.2, predator.targetRadius + grow));
+              predator.mass = predator.targetRadius * predator.targetRadius;
+              eatFlash = EAT_FLASH_DURATION;
+              fish.splice(i, 1);
+            }
+          }
         }
 
-        function update() {
-          state.tick++;
-          spawnLogic();
+        function checkExplosion() {
+          const r = predator.currentRadius;
+          const canvasArea = width * height;
+          const area = Math.PI * r * r;
+          if (area >= canvasArea * EXPLOSION_AREA_FRACTION && !exploding) {
+            explode();
+          }
+        }
 
-          for (const unit of state.units) unit.update();
+        function explode() {
+          exploding = true;
+          explosionTimer = 400;
+          // Fling all living fish
+          for (const f of fish) {
+            const dx = f.x - predator.cx;
+            const dy = f.y - predator.cy;
+            const dist = Math.hypot(dx, dy) || 1;
+            const baseSpeed = 4.5 + (80 / (dist + 10));
+            const speed = baseSpeed * (0.7 + Math.random() * 0.6);
+            f.vx = (dx / dist) * speed;
+            f.vy = (dy / dist) * speed;
+            f.flinging = true;
+            f.bouncesLeft = FLING_BOUNCE_MIN + Math.floor(Math.random() * (FLING_BOUNCE_MAX - FLING_BOUNCE_MIN + 1));
+          }
+          // Reset predator rapidly
+          setTimeout(() => {
+            resetPredator();
+            spawnExtraToTarget();
+          }, 180);
+        }
 
-          for (let i = state.lasers.length - 1; i >= 0; i--) {
-            const l = state.lasers[i];
-            l.x += l.vx;
-            l.y += l.vy;
-            l.life--;
-
-            let hit = false;
-            for (let j = state.units.length - 1; j >= 0; j--) {
-              const u = state.units[j];
-              if (u.faction !== l.faction && Math.hypot(u.x - l.x, u.y - l.y) < u.radius + 3) {
-                u.hp--;
-                hit = true;
-                if (u.hp <= 0) {
-                  spawnExplosion(u.x, u.y, FACTIONS[u.faction].color);
-                  FACTIONS[l.faction].kills++;
-                  FACTIONS[l.faction].matter += 8;
-                  state.units.splice(j, 1);
-                }
-                break;
+        function getClosestFish() {
+          if (!fish.length) return { x: width / 2, y: height / 2 };
+          let closest = null;
+          let minDist = Infinity;
+          for (const f of fish) {
+            if (f.flinging) continue; // prefer non-flinging boids
+            const d = Math.hypot(f.x - predator.cx, f.y - predator.cy);
+            if (d < minDist) {
+              minDist = d;
+              closest = f;
+            }
+          }
+          if (!closest) {
+            // fallback to any fish
+            for (const f of fish) {
+              const d = Math.hypot(f.x - predator.cx, f.y - predator.cy);
+              if (d < minDist) {
+                minDist = d;
+                closest = f;
               }
             }
-            if (hit || l.life <= 0) state.lasers.splice(i, 1);
           }
-
-          for (let i = state.particles.length - 1; i >= 0; i--) {
-            const pt = state.particles[i];
-            pt.x += pt.vx;
-            pt.y += pt.vy;
-            pt.life--;
-            if (pt.life <= 0) state.particles.splice(i, 1);
-          }
+          return closest ? { x: closest.x, y: closest.y } : { x: width / 2, y: height / 2 };
         }
 
+        let cachedSuctionGrad = null, cachedSuctionKey = '';
+        let cachedPredGrad = null, cachedPredKey = '';
         function draw() {
-          // Soft trail fade over the dark panel
+          // Semi-transparent fade for trails
           ctx.fillStyle = 'rgba(4, 4, 6, 0.28)';
           ctx.fillRect(0, 0, width, height);
 
-          for (const l of state.lasers) {
-            const f = FACTIONS[l.faction];
-            ctx.strokeStyle = f.color;
-            ctx.shadowColor = f.color;
-            ctx.shadowBlur = 4;
-            ctx.lineWidth = 1.2;
+          // Fish trails then fish
+          ctx.shadowColor = '#ff0000';
+          ctx.shadowBlur = 2; // reduced, set once outside loop
+          ctx.fillStyle = '#ff2a2a';
+          for (const f of fish) {
+            if (f.trail.length > 1) {
+              ctx.beginPath();
+              ctx.moveTo(f.trail[0].x, f.trail[0].y);
+              for (let i = 1; i < f.trail.length; i++) ctx.lineTo(f.trail[i].x, f.trail[i].y);
+              ctx.strokeStyle = `rgba(255, 60, 60, ${FISH_TRAIL_OPACITY})`;
+              ctx.lineWidth = 1.1;
+              ctx.stroke();
+            }
             ctx.beginPath();
-            ctx.moveTo(l.x, l.y);
-            ctx.lineTo(l.x - l.vx * 1.4, l.y - l.vy * 1.4);
-            ctx.stroke();
+            ctx.arc(f.x, f.y, FISH_RADIUS, 0, Math.PI * 2);
+            ctx.fill();
           }
           ctx.shadowBlur = 0;
 
-          for (const pt of state.particles) {
-            ctx.fillStyle = pt.color;
-            ctx.globalAlpha = Math.max(0, pt.life / 22);
-            ctx.fillRect(pt.x - 1, pt.y - 1, 2, 2);
+          // Subtle suction field visual (just outside dense avoidance)
+          if (!exploding || explosionTimer > 200) {
+            const eatR = predator.currentRadius + FISH_RADIUS * 0.5;
+            const inner = Math.max(eatR * 1.15, 8);
+            const suctionR = Math.max(inner * 1.35, eatR * 1.6);
+            const sKey = `${predator.cx|0},${predator.cy|0},${predator.currentRadius|0},${suctionR|0}`;
+            if (sKey !== cachedSuctionKey) {
+              cachedSuctionKey = sKey;
+              cachedSuctionGrad = ctx.createRadialGradient(predator.cx, predator.cy, predator.currentRadius, predator.cx, predator.cy, suctionR);
+              cachedSuctionGrad.addColorStop(0, 'rgba(255, 40, 40, 0)');
+              cachedSuctionGrad.addColorStop(0.6, 'rgba(255, 60, 60, 0.08)');
+              cachedSuctionGrad.addColorStop(1, 'rgba(255, 0, 0, 0)');
+            }
+            ctx.fillStyle = cachedSuctionGrad;
+            ctx.beginPath();
+            ctx.arc(predator.cx, predator.cy, suctionR, 0, Math.PI * 2);
+            ctx.fill();
           }
-          ctx.globalAlpha = 1;
 
-          for (const unit of state.units) unit.draw();
-        }
+          // Predator (rigid circle)
+          if (!exploding || explosionTimer > 200) {
+            const flashBoost = eatFlash > 0 ? 1 + (eatFlash / EAT_FLASH_DURATION) * 0.4 : 1;
+            const pKey = `${predator.cx|0},${predator.cy|0},${predator.currentRadius|0},${flashBoost.toFixed(2)}`;
+            if (pKey !== cachedPredKey) {
+              cachedPredKey = pKey;
+              cachedPredGrad = ctx.createRadialGradient(predator.cx, predator.cy, predator.currentRadius * 0.3, predator.cx, predator.cy, predator.currentRadius);
+              cachedPredGrad.addColorStop(0, `rgba(255, 20, 20, ${0.95 * flashBoost})`);
+              cachedPredGrad.addColorStop(0.55, `rgba(255, 0, 0, ${0.75 * flashBoost})`);
+              cachedPredGrad.addColorStop(1, 'rgba(180, 0, 0, 0.4)');
+            }
+            ctx.fillStyle = cachedPredGrad;
+            ctx.beginPath();
+            ctx.arc(predator.cx, predator.cy, predator.currentRadius, 0, Math.PI * 2);
+            ctx.fill();
 
-        function loop() {
-          if (width > 1 && height > 1) {
-            update();
-            draw();
+            ctx.shadowColor = '#ff0000';
+            ctx.shadowBlur = PREDATOR_GLOW_BASE * (predator.currentRadius / PREDATOR_START_RADIUS) * flashBoost;
+            ctx.strokeStyle = 'rgba(255, 0, 0, 0.9)';
+            ctx.lineWidth = 2.2;
+            ctx.stroke();
+            ctx.shadowBlur = 0;
           }
-          requestAnimationFrame(loop);
+
+          // Explosion visual burst
+          if (exploding && explosionTimer > 0) {
+            const t = explosionTimer / 400;
+            ctx.fillStyle = `rgba(255, 40, 40, ${t * 0.45})`;
+            ctx.beginPath();
+            ctx.arc(predator.cx, predator.cy, Math.min(width, height) * (1 - t) * 0.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
 
-        // Seed the battle
-        for (let i = 0; i < 6; i++) {
-          state.units.push(new Drone('probe'));
-          state.units.push(new Drone('swarm'));
+        let previous = performance.now();
+        function updateSim(now) {
+          if (width <= 1 || height <= 1) return;
+          const dt = Math.min((now - previous) / 1000, 0.05); // seconds, capped
+          previous = now;
+
+          if (!exploding) {
+            if (now - lastSpawn > SPAWN_INTERVAL_MS) {
+              spawnFishFromEdge();
+              lastSpawn = now;
+            }
+            const target = getClosestFish();
+            updatePredatorMovement(dt, target);
+            updateFish(dt);
+            checkExplosion();
+          } else {
+            explosionTimer -= dt * 1000;
+            updateFish(dt); // still update flung ones
+            if (explosionTimer <= 0) exploding = false;
+          }
+
+          if (eatFlash > 0) eatFlash -= dt * 1000;
+          draw();
         }
-        loop();
+
+        // Initial population
+        resetPredator();
+        for (let i = 0; i < TARGET_FISH_COUNT; i++) spawnFishFromEdge();
+        lastSpawn = performance.now();
+        // Expose for unified loop
+        window.updateSim = updateSim;
       })();
     </script>
 
