@@ -53,31 +53,6 @@
         backface-visibility: hidden;
         will-change: transform;
       }
-      #layer1 {
-        filter: brightness(0.4) blur(8px);
-        opacity: 0.3;
-        z-index: 1;
-      }
-      #layer2 {
-        filter: brightness(0.5) blur(6px);
-        opacity: 0.4;
-        z-index: 2;
-      }
-      #layer3 {
-        filter: brightness(0.6) blur(4px);
-        opacity: 0.5;
-        z-index: 3;
-      }
-      #layer4 {
-        filter: brightness(0.8) blur(2px);
-        opacity: 0.7;
-        z-index: 4;
-      }
-      #layer5 {
-        filter: brightness(0.9) blur(1px);
-        opacity: 0.85;
-        z-index: 5;
-      }
       #layer6 {
         filter: brightness(1) contrast(1.1);
         opacity: 1;
@@ -108,7 +83,7 @@
       }
       .panel {
         background: var(--dark-glass);
-        backdrop-filter: blur(6px);
+        
         border: 1px solid var(--border-red);
         box-shadow:
           0 0 20px rgba(0, 0, 0, 0.9),
@@ -128,16 +103,6 @@
       }
 
       /* ===== Signal counter and emit button ===== */
-      .stats {
-        text-align: center;
-        margin-bottom: 26px;
-      }
-      .label {
-        font-size: 0.85rem;
-        letter-spacing: 4px;
-        text-transform: uppercase;
-        color: var(--text-muted);
-      }
       .count {
         font-size: 2.8rem;
         font-weight: bold;
@@ -282,7 +247,8 @@
       .shop-rate-fill {
         position: absolute;
         inset: 0;
-        width: var(--progress, 0%);
+        width: 100%;
+        transform: translateX(calc(var(--progress, 0%) - 100%));
         /* Strong solid fill like Adventure Capitalist — no CSS transition;
            width is driven every animation frame for accurate fill */
         background: linear-gradient(
@@ -293,7 +259,7 @@
         );
         pointer-events: none;
         overflow: hidden;
-        will-change: width;
+        will-change: transform;
       }
       /* Light diagonal stripes ride on the fill; speed controlled by --stripe-ms */
       .shop-rate-fill::after {
@@ -313,7 +279,7 @@
         transform: translateX(var(--stripe-shift, 0px));
       }
       .shop-item.fast .shop-rate-fill {
-        width: 100% !important;
+        transform: none;
       }
       .shop-item.fast .shop-rate-fill::after {
         opacity: 1;
@@ -402,28 +368,6 @@
       }
 
       /* ===== Small controls ===== */
-      .controls {
-        margin-top: 22px;
-        display: flex;
-        gap: 10px;
-        justify-content: center;
-      }
-      .small-btn {
-        background: transparent;
-        color: var(--text-muted);
-        border: 1px solid #553333;
-        padding: 6px 12px;
-        font: inherit;
-        font-size: 0.75rem;
-        text-transform: uppercase;
-        letter-spacing: 1px;
-      }
-      .shop-hint {
-        font-size: 0.7rem;
-        color: var(--text-muted);
-        margin: -8px 0 14px;
-        line-height: 1.4;
-      }
 
       /* ===== Small screens ===== */
       @media (max-width: 720px) {
@@ -943,19 +887,20 @@
           grid-template-columns: minmax(0, 1fr);
         }
       }
+      .tools { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+      .tools button { font: inherit; font-size: 0.75rem; padding: 6px 10px; color: #fff; background: #000; border: 1px solid var(--neon-red); cursor: pointer; }
+      #notice { font-size: 0.75rem; min-height: 2.4em; }
+      @media (max-width: 1000px) { #up-panel { order: 2; } #shop-panel { order: 3; } }
+      @media (prefers-reduced-motion: reduce) { body.hyper .panel, .mini-ship.pop img { animation: none; } }
+      #shop-list { grid-auto-rows: minmax(68px, max-content); }
     </style>
   </head>
   <body>
     <div id="container" aria-hidden="true">
-      <div class="layer" id="layer1"></div>
-      <div class="layer" id="layer2"></div>
-      <div class="layer" id="layer3"></div>
-      <div class="layer" id="layer4"></div>
-      <div class="layer" id="layer5"></div>
       <div class="layer" id="layer6"></div>
       <div class="layer" id="layer7"></div>
     </div>
-    <div id="hyper-badge" aria-live="polite"></div>
+    <div id="hyper-badge"></div>
     <main id="game-wrapper">
       <div class="game-grid">
         <section class="panel ship-panel">
@@ -973,6 +918,9 @@
           <button class="ship-btn" id="click-btn" type="button" aria-label="Emit signal">
             <img id="ship-image" src="Spaceship.jpg" alt="Spaceship" draggable="false" />
           </button>
+          <div class="rate" id="bonus"></div>
+          <div class="tools"><button id="ascend">Ascend</button><button id="export">Export</button><button id="import">Import</button><button id="wipe">Reset</button></div>
+          <div id="notice" role="status"></div>
         </section>
         <section class="panel" id="shop-panel">
           <h2>Array &amp; Relays</h2>
@@ -999,7 +947,7 @@
           </div>
           <div id="shop-list"></div>
         </section>
-        <section class="panel">
+        <section class="panel" id="up-panel">
           <h2>Upgrades</h2>
           <div class="upgrade-grid" id="upgrade-grid"></div>
           <div class="installed-count" id="installed-count"></div>
@@ -1008,8 +956,8 @@
     </main>
     <script>
       /* ===== 1. Background parallax: layers drift opposite to the pointer ===== */
-      const layers = [0.08, 0.12, 0.18, 0.25, 0.35, 0.5, 0.7].map((depth, i) => ({
-        el: document.getElementById(`layer${i + 1}`),
+      const layers = [0.5, 0.7].map((depth, i) => ({
+        el: document.getElementById(`layer${i + 6}`),
         depth,
         x: 0,
         y: 0,
@@ -1031,12 +979,12 @@
         for (const s of miniShips) {
           if (s.x > w - s.size) s.x = Math.max(0, w - s.size);
           if (s.y > h - s.size) s.y = Math.max(0, h - s.size);
-          s.el.style.left = `${s.x.toFixed(1)}px`;
-          s.el.style.top = `${s.y.toFixed(1)}px`;
+          s.el.style.translate = `${s.x.toFixed(1)}px ${s.y.toFixed(1)}px`;
         }
       });
 
       function animateBackground() {
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
         requestAnimationFrame(animateBackground);
         const recenter = Date.now() - lastMoveTime > 3000;
         for (const layer of layers) {
@@ -1044,7 +992,8 @@
           const targetY = recenter ? 0 : -(mouseY - window.innerHeight / 2) * layer.depth * 0.15;
           layer.x += (targetX - layer.x) * 0.1;
           layer.y += (targetY - layer.y) * 0.1;
-          layer.el.style.transform = `translate3d(${layer.x.toFixed(3)}px, ${layer.y.toFixed(3)}px, 0)`;
+          const t = `translate3d(${layer.x.toFixed(3)}px, ${layer.y.toFixed(3)}px, 0)`;
+          if (layer.t !== t) layer.el.style.transform = layer.t = t;
         }
       }
 
@@ -1060,25 +1009,30 @@
         signals: 0,
         totalEarned: 0, // lifetime signals, drives the milestones
         taps: 0,
-        shipName: '', // player-chosen name for the ship
+        shipName: '',
+        spawned: {}, // click upgrade values, set when each one appears
+        clickBonus: 0, // locked in by each click upgrade purchase
+        bonus: 0, // permanent ascension %
+        ascensions: 0,
+        scouts: 0,
+        nextScoutAt: Date.now() + 60000, // player-chosen name for the ship
         upgrades: [], // ids of purchased upgrades
         lastSavedAt: Date.now(),
         items: {
           // key: createModule(name, base cost, signals per cycle, cycle seconds)
           // Each tier is strictly stronger (SPS) than the last; efficiency drops so you wait a bit
-          pulse: createModule('Auto-Pulse', 15, 1, 1), // 1 SPS
-          relay: createModule('Sub-Relay', 100, 6, 1), // 6 SPS
-          beacon: createModule('Crimson Spire', 600, 28, 1), // 28 SPS
-          crawler: createModule('Signal Crawler', 3200, 120, 1), // 120 SPS
-          foundry: createModule('Redline Foundry', 18000, 550, 1), // 550 SPS
-          monolith: createModule('Void Array', 95000, 2400, 1), // 2.4k SPS
-          satellite: createModule('Ghost Satellite', 550000, 11000, 1), // 11k SPS
-          reactor: createModule('Null Reactor', 3.2e6, 52000, 1), // 52k SPS
-          gateway: createModule('Crimson Gateway', 2.0e7, 260000, 1), // 260k SPS
-          singularity: createModule('Signal Singularity', 1.4e8, 1.4e6, 1), // 1.4M SPS
-          uplink: createModule('HastennA Uplink', 1.1e9, 9e6, 1), // 9M SPS
-          // Final unlock — absurd cost, absurd output
-          omega: createModule('Redline Omega', 5e13, 8e9, 1), // 8B SPS
+          pulse: createModule('Auto-Pulse', 15, 1, 1),
+          relay: createModule('Sub-Relay', 150, 8, 1),
+          beacon: createModule('Crimson Spire', 1500, 64, 1),
+          crawler: createModule('Signal Crawler', 15000, 512, 1),
+          foundry: createModule('Redline Foundry', 150000, 4096, 1),
+          monolith: createModule('Void Array', 1500000, 32768, 1),
+          satellite: createModule('Ghost Satellite', 15000000, 262144, 1),
+          reactor: createModule('Null Reactor', 150000000, 2097152, 1),
+          gateway: createModule('Crimson Gateway', 1500000000, 16777216, 1),
+          singularity: createModule('Signal Singularity', 15000000000, 134217728, 1),
+          uplink: createModule('Absolute Uplink', 150000000000, 1073741824, 1),
+          omega: createModule('Redline Omega', 1500000000000, 8589934592, 1),
         },
       };
 
@@ -1179,13 +1133,22 @@
         addUpgrade(
           id,
           name,
-          `+${per} signal${per === 1 ? '' : 's'} per click`,
+          'Adds a fixed amount per click, set when the upgrade appears',
           goal,
           cost,
           { click: per },
           taps,
           'clicks',
         );
+      }
+
+      // A new amplifier at every 100x jump in lifetime signals: 100, 10k, 1M, ...
+      for (let i = 1; i <= 30; i++) {
+        const goal = 100 ** i;
+        addUpgrade(`amp${i}`, `Click Amplifier ${i}`, 'Adds a fixed amount per click', goal, goal / 2, {
+          click: 25,
+          fixed: Math.floor(25 * goal ** 0.4),
+        });
       }
 
       // Hypermode auto-click upgrades (base is 10 CPS while hyper is active)
@@ -1219,12 +1182,25 @@
 
       /* ===== 4. Calculations ===== */
       const owns = (id) => state.upgrades.includes(id);
-      const activeEffects = () => UPGRADES.filter((u) => owns(u.id)).map((u) => u.effect);
+      let fxList = [], fxFrom, fxLen;
+      function activeEffects() {
+        if (fxFrom !== state.upgrades || fxLen !== state.upgrades.length) {
+          fxFrom = state.upgrades;
+          fxLen = fxFrom.length;
+          fxList = UPGRADES.filter((u) => owns(u.id)).map((u) => u.effect);
+        }
+        return fxList;
+      }
+      const ascendMult = () => 1 + state.bonus / 100;
+      // 1M banked = +0.1%, 10B = +1%, 100T = +10%
+      const ascendGain = () =>
+        state.signals < 1e6 ? 0 : Math.floor((state.signals / 1e6) ** 0.25 + 1e-9) / 10;
       const totalModules = () =>
         Object.values(state.items).reduce((sum, item) => sum + item.owned, 0);
 
       function format(value) {
-        if (!Number.isFinite(value) || value < 0) return '0';
+        if (value === Infinity) return '∞';
+        if (!(value >= 0)) return '0';
         if (value < 1e9) return Math.floor(value).toLocaleString('en-US');
         // Stable compact labels so the signal counter doesn't jump width/size
         const tiers = [
@@ -1259,7 +1235,7 @@
       function unitCostAt(item, ownedIndex) {
         const idx = Math.max(0, ownedIndex);
         // Guard against overflow on absurd indices
-        if (idx > 5000) return Number.MAX_SAFE_INTEGER;
+        if (idx > 5000) return Infinity;
         return Math.floor(item.baseCost * Math.pow(COST_GROWTH, idx) * unitDiscount());
       }
       function getCost(item) {
@@ -1273,8 +1249,7 @@
         const d = unitDiscount();
         const first = item.baseCost * Math.pow(COST_GROWTH, item.owned) * d;
         const total = first * (Math.pow(COST_GROWTH, n) - 1) / (COST_GROWTH - 1);
-        if (!Number.isFinite(total) || total > Number.MAX_SAFE_INTEGER) return Number.MAX_SAFE_INTEGER;
-        return Math.floor(total);
+                return Math.floor(total);
       }
       // Binary search how many units the bank can afford
       function getMaxBuyCount(item) {
@@ -1322,11 +1297,14 @@
           if (e.per) power *= 1 + e.bonus * state.items[e.per].owned;
           if (e.swarm) power *= 1 + e.swarm * Math.floor(totalModules() / 10);
         }
-        return power;
+        return power * ascendMult();
       }
       // Signals earned per manual click: base 1 plus every click upgrade owned
+      const clickReward = (per) => Math.floor(per * state.totalEarned ** 0.4);
+      // Fixed once, when the upgrade first appears
+      const clickValue = (u) => u.effect.fixed ?? (state.spawned[u.id] ??= clickReward(u.effect.click));
       function clickPower() {
-        return activeEffects().reduce((value, e) => value + (e.click ?? 0), 1);
+        return Math.floor((1 + state.clickBonus) * ascendMult());
       }
       // Auto-clicks per second while hypermode is active (base 10 + upgrades)
       function getHyperAutoCps() {
@@ -1386,6 +1364,7 @@
         if (owns(upgrade.id) || state.signals < upgrade.cost) return;
         state.signals -= upgrade.cost;
         state.upgrades.push(upgrade.id);
+        if (upgrade.effect.click) state.clickBonus += clickValue(upgrade);
         updateUI();
         saveGame();
       }
@@ -1393,6 +1372,12 @@
       /* ===== 6. Rendering ===== */
       const byId = (id) => document.getElementById(id);
 
+      function setText(el, v) {
+        if (el.textContent !== v) el.textContent = v;
+      }
+      function setHTML(el, v) {
+        if (el.lastHTML !== v) el.innerHTML = el.lastHTML = v;
+      }
       function createElement(tag, className, text = '') {
         const el = document.createElement(tag);
         el.className = className;
@@ -1711,7 +1696,8 @@
           row.classList.toggle('locked', item.owned === 0);
 
           const ownedLabel = next ? `${item.owned}/${next}` : String(item.owned);
-          row.querySelector('.shop-owned').textContent = ownedLabel;
+          setText(row.querySelector('.shop-owned'), ownedLabel);
+          row.title = next ? `${item.name}: speed doubles at ${next} owned` : item.name;
 
           // Progress width + timer are driven every animation frame in
           // updateProgressBars() for smooth, accurate fill — only set
@@ -1723,9 +1709,9 @@
           }
           const rateText = row.querySelector('.shop-rate-text');
           if (item.owned === 0) {
-            rateText.textContent = item.name;
+            setText(rateText, item.name);
           } else {
-            rateText.textContent = `${format(moduleSps)} / sec`;
+            setText(rateText, `${format(moduleSps)} / sec`);
           }
 
           const button = byId(`btn-${key}`);
@@ -1734,17 +1720,17 @@
           const qtyLabel = count > 0 ? `x${count}` : '—';
           if (tradeBuy) {
             const cost = count > 0 ? getBulkBuyCost(item, count) : 0;
-            button.innerHTML =
+            setHTML(button,
               count > 0
                 ? `<span class="buy-tag">Buy ${qtyLabel}</span>${format(cost)}`
-                : '—';
+                : `<span class="buy-tag">Buy x1</span>${format(getCost(item))}`);
             button.disabled = count <= 0 || state.signals < cost;
           } else {
             const refund = count > 0 ? getBulkSellValue(item, count) : 0;
-            button.innerHTML =
+            setHTML(button,
               count > 0
                 ? `<span class="buy-tag">Sell ${qtyLabel}</span>${format(refund)}`
-                : '—';
+                : '—');
             button.disabled = count <= 0;
           }
         }
@@ -1784,7 +1770,7 @@
           '<circle cx="4" cy="4.5" r="1.4"/><circle cx="9" cy="4.5" r="1.4"/><circle cx="14" cy="4.5" r="1.4"/><circle cx="4" cy="10.5" r="1.4"/><circle cx="9" cy="10.5" r="1.4"/><circle cx="14" cy="10.5" r="1.4"/>',
       };
       function upgradeIcon(effect) {
-        const kind = effect.click
+        const kind = effect.click || effect.hyperCps
           ? 'tap'
           : effect.speed
           ? 'speed'
@@ -1804,7 +1790,7 @@
 
       function showUpgradePopup(upgrade, tile) {
         const affordable = state.signals >= upgrade.cost;
-        upgradePopup.innerHTML = `<h4>${upgrade.name}</h4><p>${upgrade.desc}</p><div class="up-cost">Cost: ${format(upgrade.cost)}</div><div class="up-hint">${affordable ? 'Click to buy' : 'Not enough signals'}</div>`;
+        upgradePopup.innerHTML = `<h4>${upgrade.name}</h4><p>${upgrade.desc}</p>${upgrade.effect.click ? `<div class="up-cost">+${format(clickValue(upgrade) * ascendMult())} per click</div>` : ''}<div class="up-cost">Cost: ${format(upgrade.cost)}</div><div class="up-hint">${affordable ? 'Click to buy' : 'Not enough signals'}</div>`;
         // Place and show instantly — no entrance animation on the tooltip
         upgradePopup.style.opacity = '0';
         upgradePopup.classList.add('show');
@@ -1826,12 +1812,15 @@
       }
 
       let upgradeSignature = '';
+      let upgradeOrder = [], armed = null;
+      const tiles = new Map();
       const seenUpgrades = new Set();
       function updateUpgrades() {
-        // Only unlocked upgrades are listed; each appears the moment it unlocks
-        const ready = UPGRADES.filter((u) => !owns(u.id) && u.source() >= u.goal).sort(
-          (a, b) => a.cost - b.cost,
-        );
+        const open = UPGRADES.filter((u) => !owns(u.id) && u.source() >= u.goal);
+        const fresh = open.filter((u) => !upgradeOrder.includes(u)).sort((a, b) => a.cost - b.cost);
+        upgradeOrder = upgradeOrder.filter((u) => open.includes(u)).concat(fresh);
+        const ready = upgradeOrder;
+        ready.forEach((u) => u.effect.click && clickValue(u));
         const signature = ready.map((u) => u.id).join();
         const grid = byId('upgrade-grid');
 
@@ -1841,12 +1830,19 @@
           const entering = [];
           grid.replaceChildren(
             ...ready.map((u) => {
+              if (tiles.has(u.id)) return tiles.get(u.id);
               const tile = createElement('button', 'up-tile');
+              tiles.set(u.id, tile);
               tile.id = `up-${u.id}`;
               tile.type = 'button';
               tile.innerHTML = upgradeIcon(u.effect);
               tile.setAttribute('aria-label', `${u.name}: ${u.desc}`);
-              tile.addEventListener('click', () => buyUpgrade(u));
+              tile.addEventListener('click', () => {
+                if (matchMedia('(hover: none)').matches && armed !== u.id) {
+                  armed = u.id;
+                  showUpgradePopup(u, tile);
+                } else buyUpgrade(u);
+              });
               tile.addEventListener('mouseenter', () => showUpgradePopup(u, tile));
               tile.addEventListener('focus', () => showUpgradePopup(u, tile));
               tile.addEventListener('mouseleave', hideUpgradePopup);
@@ -1929,14 +1925,34 @@
         }
         const nameField = byId('ship-name');
         if (document.activeElement !== nameField) nameField.value = state.shipName || '';
+        setText(byId('bonus'), `Ascension +${state.bonus}% (next +${ascendGain()}%)`);
         updateShop();
         updateUpgrades();
       }
 
       /* ===== 7. Saving and loading ===== */
+      let saveBlocked = false;
+      // lastSavedAt is the simulation clock: it only moves when time is credited
+      function catchUp() {
+        const now = Date.now();
+        const away = now - state.lastSavedAt;
+        const before = state.signals;
+        advanceGame(Math.min(away, MONTH_MS));
+        state.lastSavedAt = now;
+        if (away > 60000 && state.signals > before)
+          notify(`While you were away you earned ${format(state.signals - before)} signals.`);
+      }
+      function notify(text) {
+        const n = byId('notice');
+        n.textContent = text;
+        clearTimeout(n.timer);
+        n.timer = setTimeout(() => (n.textContent = ''), 8000);
+      }
       function saveGame() {
+        if (saveBlocked) return;
         try {
-          state.lastSavedAt = Date.now();
+          catchUp();
+          state.scouts = miniShips.length;
           localStorage.setItem(SAVE_KEY, JSON.stringify(state));
         } catch (error) {
           console.error('Failed to save game:', error);
@@ -1958,14 +1974,23 @@
             if (!old) continue;
             if (Number.isInteger(old.owned) && old.owned >= 0) item.owned = old.owned;
             if (valid(old.progress)) item.progress = Math.min(item.interval * 1000, old.progress);
-            spent += (item.baseCost * (Math.pow(1.15, item.owned) - 1)) / 0.15;
+            spent += (item.baseCost * (Math.pow(COST_GROWTH, item.owned) - 1)) / (COST_GROWTH - 1);
           }
           // Older saves have no lifetime total, so estimate it from the bank plus module spending
           state.totalEarned = valid(saved.totalEarned) ? saved.totalEarned : state.signals + spent;
-          // Offline progress since the last save (capped at 30 days)
-          advanceGame(Math.min(Date.now() - (Number(saved.lastSavedAt) || Date.now()), MONTH_MS));
+          for (const k of ['bonus', 'ascensions', 'scouts', 'nextScoutAt'])
+            if (valid(saved[k])) state[k] = saved[k];
+          if (saved.spawned && typeof saved.spawned === 'object') state.spawned = saved.spawned;
+          // Saves without a locked-in value get one from their current total
+          state.clickBonus = valid(saved.clickBonus)
+            ? saved.clickBonus
+            : activeEffects().reduce((sum, e) => sum + clickReward(e.click ?? 0), 0);
+          state.lastSavedAt = Number(saved.lastSavedAt) || Date.now();
+          catchUp();
         } catch (error) {
           console.error('Failed to load save:', error);
+          saveBlocked = true;
+          notify('Your save could not be loaded. It has been left untouched and saving is off.');
         }
       }
 
@@ -1978,6 +2003,7 @@
 
       // A "+x" that drifts up from the click point and fades, like a damage number
       function showFloatingNumber(x, y, amount = clickPower()) {
+        if (document.querySelectorAll('.float-number').length >= 30) return;
         const number = createElement('span', 'float-number', `+${format(amount)}`);
         number.setAttribute('aria-hidden', 'true');
         number.style.left = `${x}px`;
@@ -2024,8 +2050,8 @@
       }
 
       function activateHyper() {
-        hyperUntil = Date.now() + HYPER_MS;
-        hyperMult = pickHyperMult();
+        hyperMult = hyperActive() ? hyperMult + pickHyperMult() : pickHyperMult();
+        hyperUntil = Math.max(Date.now(), hyperUntil) + HYPER_MS;
         document.body.classList.add('hyper');
         byId('hyper-badge').classList.add('show');
       }
@@ -2053,8 +2079,8 @@
         const margin = 24;
         const x = margin + Math.random() * Math.max(0, window.innerWidth - size - margin * 2);
         const y = margin + Math.random() * Math.max(0, window.innerHeight - size - margin * 2);
-        ship.style.left = `${x}px`;
-        ship.style.top = `${y}px`;
+        ship.style.left = ship.style.top = '0';
+        ship.style.translate = `${x}px ${y}px`;
 
         // Random velocity (pixels per second), classic screensaver style
         const speed = 50 + Math.random() * 90;
@@ -2097,18 +2123,9 @@
             s.y = h - s.size;
             s.vy = -Math.abs(s.vy);
           }
-          s.el.style.left = `${s.x.toFixed(1)}px`;
-          s.el.style.top = `${s.y.toFixed(1)}px`;
+          s.el.style.translate = `${s.x.toFixed(1)}px ${s.y.toFixed(1)}px`;
         }
       }
-      function scheduleMiniShip(delay) {
-        setTimeout(() => {
-          spawnMiniShip();
-          // Scout ship every 5 minutes
-          scheduleMiniShip(5 * 60 * 1000);
-        }, delay);
-      }
-
       byId('click-btn').addEventListener('click', (event) => {
         state.taps++;
         // Hypermode uses a fixed multiplier chosen when the scout was caught
@@ -2182,7 +2199,11 @@
         // Cap a single step so a long background tab doesn't soft-lock
         const delta = Math.min(now - previousFrame, 60 * 60 * 1000);
         previousFrame = now;
-        if (delta > 0) advanceGame(delta);
+        catchUp();
+        while (Date.now() >= state.nextScoutAt) {
+          spawnMiniShip();
+          state.nextScoutAt = Math.max(state.nextScoutAt + 300000, Date.now() - 3600000);
+        }
 
         // Hypermode auto-click — fixed interval so it is consistent
         if (hyperActive()) {
@@ -2229,27 +2250,64 @@
       requestAnimationFrame(gameLoop);
       setInterval(saveGame, 5000);
 
-      document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) {
-          // Catch up offline time, then resync the frame clock
-          const now = performance.now();
-          advanceGame(Math.min(Date.now() - (state.lastSavedAt || Date.now()), MONTH_MS));
-          previousFrame = now;
-          updateUI();
-        }
-        saveGame();
-      });
+      document.addEventListener('visibilitychange', saveGame);
       window.addEventListener('pagehide', saveGame);
       window.addEventListener('beforeunload', saveGame);
 
       animateBackground();
-      // First scout appears quickly so bouncing is visible; then every 5 minutes
-      scheduleMiniShip(3000);
       loadGame();
       wireTradeBar();
       renderShop();
       updateUI();
+      for (let i = 0; i < state.scouts; i++) spawnMiniShip();
       saveGame();
+
+      byId('click-btn').addEventListener('keydown', (e) => e.repeat && e.preventDefault());
+      let ascendArmed = 0;
+      byId('ascend').addEventListener('click', () => {
+        const gain = ascendGain();
+        if (!gain) return notify('Bank at least 1,000,000 signals to ascend.');
+        if (Date.now() > ascendArmed) {
+          ascendArmed = Date.now() + 4000;
+          return notify(`Press again to reset for a permanent +${gain}%.`);
+        }
+        ascendArmed = 0;
+        state.bonus = Math.round((state.bonus + gain) * 10) / 10;
+        state.ascensions++;
+        state.signals = state.totalEarned = state.taps = state.clickBonus = 0;
+        state.upgrades = [];
+        state.spawned = {};
+        for (const item of Object.values(state.items)) item.owned = item.progress = 0;
+        miniShips.splice(0).forEach((m) => m.el.remove());
+        endHyper();
+        seenUpgrades.clear();
+        tiles.clear();
+        upgradeOrder = [];
+        updateUI();
+        saveGame();
+      });
+      const reloadWith = (raw) => {
+        saveBlocked = true;
+        raw ? localStorage.setItem(SAVE_KEY, raw) : localStorage.removeItem(SAVE_KEY);
+        location.reload();
+      };
+      byId('export').addEventListener('click', () => {
+        saveGame();
+        prompt('Copy your save:', localStorage.getItem(SAVE_KEY));
+      });
+      byId('import').addEventListener('click', () => {
+        const raw = prompt('Paste your save:');
+        if (!raw) return;
+        try {
+          if (!JSON.parse(raw).items) throw 0;
+          reloadWith(raw);
+        } catch {
+          notify('That is not a valid save.');
+        }
+      });
+      byId('wipe').addEventListener('click', () => {
+        if (confirm('Erase everything, including ascension bonus?')) reloadWith();
+      });
     </script>
   </body>
 </html>
