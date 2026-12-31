@@ -442,10 +442,17 @@
         width: 100%;
         height: 100%;
         display: grid;
-        grid-template-columns: minmax(240px, 0.95fr) minmax(0, 1.9fr) 208px;
-        grid-template-rows: minmax(0, 1fr);
+        grid-template-columns: minmax(240px, 0.95fr) minmax(0, 1.9fr) minmax(220px, 0.85fr);
+        grid-template-rows: auto minmax(0, 1fr);
+        grid-template-areas:
+          "ship shop upgrades"
+          "ship shop sim";
         gap: 14px;
       }
+      .ship-panel { grid-area: ship; }
+      #shop-panel { grid-area: shop; }
+      #up-panel { grid-area: upgrades; }
+      #sim-panel { grid-area: sim; }
       .panel {
         overflow: hidden;
         display: flex;
@@ -749,20 +756,24 @@
 
       /* ===== Upgrades: small icon tiles with a hover popup ===== */
       .upgrade-grid {
-        /* Fill the panel under the title so rise animations travel the full height */
-        flex: 1 1 auto;
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+        /* Single horizontal scrollable row of upgrade tiles */
+        flex: 0 0 auto;
+        display: flex;
+        flex-direction: row;
+        flex-wrap: nowrap;
         gap: 7px;
-        align-content: start;
-        overflow-x: hidden;
-        overflow-y: auto;
+        align-items: center;
+        overflow-x: auto;
+        overflow-y: hidden;
         min-height: 0;
-        padding-right: 2px;
+        padding: 2px 2px 6px 2px;
         scrollbar-width: thin;
         scrollbar-color: var(--border-red) transparent;
       }
       .up-tile {
+        flex: 0 0 40px;
+        width: 40px;
+        height: 40px;
         aspect-ratio: 1;
         display: grid;
         place-items: center;
@@ -836,11 +847,32 @@
         color: var(--neon-red);
       }
       .installed-count {
-        margin-top: auto; /* pinned to the bottom of the panel */
-        padding-top: 10px;
-        font-size: 0.66rem;
+        margin-top: 4px;
+        padding-top: 0;
+        font-size: 0.62rem;
         color: var(--text-muted);
         text-align: center;
+        flex-shrink: 0;
+      }
+      #up-panel {
+        padding: 10px 12px 8px;
+      }
+      #up-panel h2 {
+        margin-bottom: 6px;
+        font-size: 0.78rem;
+      }
+      /* Simulation panel */
+      #sim-panel {
+        padding: 0;
+        overflow: hidden;
+        position: relative;
+        background: rgba(4, 4, 6, 0.92);
+      }
+      #sim-canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        cursor: default;
       }
 
       /* ===== Hypermode: scout ships, badge, and pulsing borders ===== */
@@ -937,11 +969,20 @@
           height: auto;
           grid-template-columns: minmax(0, 1fr);
           grid-template-rows: none;
+          grid-template-areas:
+            "ship"
+            "shop"
+            "upgrades"
+            "sim";
         }
         .panel,
         #shop-list,
         .upgrade-grid {
           overflow: visible;
+        }
+        #sim-panel {
+          min-height: 280px;
+          height: 40vh;
         }
         .ship-panel .ship-btn {
           width: min(100%, 300px);
@@ -1053,7 +1094,7 @@
       }
       #ascend-confirm { color: #000; background: var(--neon-red); }
       #ascend-confirm:hover { background: #fff; color: #000; border-color: #fff; }
-      @media (max-width: 1000px) { #up-panel { order: 2; } #shop-panel { order: 3; } }
+      @media (max-width: 1000px) { /* order handled by grid areas */ }
       @media (prefers-reduced-motion: reduce) { body.hyper .panel, .mini-ship.pop img { animation: none; } }
       #shop-list { grid-auto-rows: minmax(68px, max-content); }
       .buy-btn * { pointer-events: none; }
@@ -1216,6 +1257,9 @@
           <h2>Upgrades</h2>
           <div class="upgrade-grid" id="upgrade-grid"></div>
           <div class="installed-count" id="installed-count"></div>
+        </section>
+        <section class="panel" id="sim-panel">
+          <canvas id="sim-canvas"></canvas>
         </section>
       </div>
     </main>
@@ -2439,7 +2483,7 @@
               const floor = Math.max(area.bottom, panelBox.bottom) + 24;
               entering.forEach((tile, i) => {
                 const slot = tile.getBoundingClientRect().top;
-                const rise = Math.max(160, floor - slot);
+                const rise = Math.max(48, Math.min(120, floor - slot));
                 tile.style.transform = `translateY(${rise}px)`;
                 tile.style.opacity = '0';
                 tile.animate(
@@ -3576,5 +3620,264 @@
       updateDevButton();
 
     </script>
+
+    <script>
+      // ===== Autonomous combat simulation (themed, no HUD text) =====
+      (function initSim() {
+        const canvas = document.getElementById('sim-canvas');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+
+        let width = 0, height = 0;
+        function resize() {
+          const rect = canvas.parentElement.getBoundingClientRect();
+          width = canvas.width = Math.max(1, Math.floor(rect.width));
+          height = canvas.height = Math.max(1, Math.floor(rect.height));
+        }
+        const ro = new ResizeObserver(resize);
+        ro.observe(canvas.parentElement);
+        resize();
+
+        const CONFIG = {
+          spawnCost: 22,
+          matterRate: 0.38,
+          maxUnitsPerFaction: 48,
+          unitSpeed: 1.8,
+          turnRate: 0.09,
+          fireRange: 140,
+          fireCooldown: 32,
+          laserSpeed: 6.2
+        };
+
+        const FACTIONS = {
+          probe: { color: '#ff1a1a', glow: 'rgba(255, 26, 26, 0.7)', matter: 90, kills: 0 },
+          swarm: { color: '#ff5555', glow: 'rgba(255, 80, 80, 0.55)', matter: 90, kills: 0 }
+        };
+
+        const state = {
+          tick: 0,
+          units: [],
+          lasers: [],
+          particles: []
+        };
+
+        class Drone {
+          constructor(faction) {
+            this.faction = faction;
+            const isProbe = faction === 'probe';
+            this.x = isProbe
+              ? Math.random() * (width * 0.22) + 16
+              : width - (Math.random() * (width * 0.22) + 16);
+            this.y = Math.random() * (height - 40) + 20;
+            this.angle = isProbe ? 0 : Math.PI;
+            this.speed = CONFIG.unitSpeed * (0.85 + Math.random() * 0.3);
+            this.hp = 3;
+            this.cooldown = Math.floor(Math.random() * CONFIG.fireCooldown);
+            this.radius = 5;
+          }
+
+          update() {
+            let nearest = null;
+            let minDist = Infinity;
+            let sepX = 0, sepY = 0;
+
+            for (const other of state.units) {
+              if (other === this) continue;
+              const dx = other.x - this.x;
+              const dy = other.y - this.y;
+              const dist = Math.hypot(dx, dy);
+
+              if (other.faction !== this.faction) {
+                if (dist < minDist) {
+                  minDist = dist;
+                  nearest = other;
+                }
+              } else if (dist < 22 && dist > 0) {
+                sepX -= (dx / dist) * 1.2;
+                sepY -= (dy / dist) * 1.2;
+              }
+            }
+
+            let targetAngle = this.angle;
+            if (nearest) {
+              const desired = Math.atan2(
+                nearest.y - this.y + sepY * 12,
+                nearest.x - this.x + sepX * 12
+              );
+              let diff = desired - this.angle;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              this.angle += Math.sign(diff) * Math.min(Math.abs(diff), CONFIG.turnRate);
+
+              if (minDist < CONFIG.fireRange && Math.abs(diff) < 0.4 && this.cooldown <= 0) {
+                this.fire();
+                this.cooldown = CONFIG.fireCooldown;
+              }
+            } else {
+              this.angle += (Math.random() - 0.5) * 0.04;
+            }
+
+            if (this.cooldown > 0) this.cooldown--;
+
+            this.x += Math.cos(this.angle) * this.speed;
+            this.y += Math.sin(this.angle) * this.speed;
+
+            const margin = 14;
+            if (this.x < margin) this.angle = 0;
+            if (this.x > width - margin) this.angle = Math.PI;
+            if (this.y < margin) this.angle = Math.PI / 2;
+            if (this.y > height - margin) this.angle = -Math.PI / 2;
+          }
+
+          fire() {
+            state.lasers.push({
+              faction: this.faction,
+              x: this.x + Math.cos(this.angle) * 7,
+              y: this.y + Math.sin(this.angle) * 7,
+              vx: Math.cos(this.angle) * CONFIG.laserSpeed,
+              vy: Math.sin(this.angle) * CONFIG.laserSpeed,
+              life: 28
+            });
+          }
+
+          draw() {
+            const f = FACTIONS[this.faction];
+            ctx.save();
+            ctx.translate(this.x, this.y);
+            ctx.rotate(this.angle);
+            ctx.strokeStyle = f.color;
+            ctx.shadowColor = f.color;
+            ctx.shadowBlur = 6;
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            // Small arrowhead drone matching the neon theme
+            ctx.moveTo(8, 0);
+            ctx.lineTo(-5, 4);
+            ctx.lineTo(-3, 0);
+            ctx.lineTo(-5, -4);
+            ctx.closePath();
+            ctx.stroke();
+            // Core glow
+            ctx.fillStyle = f.color;
+            ctx.globalAlpha = 0.55;
+            ctx.beginPath();
+            ctx.arc(1, 0, 2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+            ctx.globalAlpha = 1;
+            ctx.shadowBlur = 0;
+          }
+        }
+
+        function spawnExplosion(x, y, color) {
+          for (let i = 0; i < 9; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const speed = Math.random() * 2.2 + 0.4;
+            state.particles.push({
+              x, y,
+              vx: Math.cos(angle) * speed,
+              vy: Math.sin(angle) * speed,
+              life: 16 + Math.random() * 8,
+              color
+            });
+          }
+        }
+
+        function spawnLogic() {
+          ['probe', 'swarm'].forEach(f => {
+            const fs = FACTIONS[f];
+            fs.matter += CONFIG.matterRate;
+            const count = state.units.filter(u => u.faction === f).length;
+            if (fs.matter >= CONFIG.spawnCost && count < CONFIG.maxUnitsPerFaction) {
+              fs.matter -= CONFIG.spawnCost;
+              state.units.push(new Drone(f));
+            }
+          });
+        }
+
+        function update() {
+          state.tick++;
+          spawnLogic();
+
+          for (const unit of state.units) unit.update();
+
+          for (let i = state.lasers.length - 1; i >= 0; i--) {
+            const l = state.lasers[i];
+            l.x += l.vx;
+            l.y += l.vy;
+            l.life--;
+
+            let hit = false;
+            for (let j = state.units.length - 1; j >= 0; j--) {
+              const u = state.units[j];
+              if (u.faction !== l.faction && Math.hypot(u.x - l.x, u.y - l.y) < u.radius + 3) {
+                u.hp--;
+                hit = true;
+                if (u.hp <= 0) {
+                  spawnExplosion(u.x, u.y, FACTIONS[u.faction].color);
+                  FACTIONS[l.faction].kills++;
+                  FACTIONS[l.faction].matter += 8;
+                  state.units.splice(j, 1);
+                }
+                break;
+              }
+            }
+            if (hit || l.life <= 0) state.lasers.splice(i, 1);
+          }
+
+          for (let i = state.particles.length - 1; i >= 0; i--) {
+            const pt = state.particles[i];
+            pt.x += pt.vx;
+            pt.y += pt.vy;
+            pt.life--;
+            if (pt.life <= 0) state.particles.splice(i, 1);
+          }
+        }
+
+        function draw() {
+          // Soft trail fade over the dark panel
+          ctx.fillStyle = 'rgba(4, 4, 6, 0.28)';
+          ctx.fillRect(0, 0, width, height);
+
+          for (const l of state.lasers) {
+            const f = FACTIONS[l.faction];
+            ctx.strokeStyle = f.color;
+            ctx.shadowColor = f.color;
+            ctx.shadowBlur = 4;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(l.x, l.y);
+            ctx.lineTo(l.x - l.vx * 1.4, l.y - l.vy * 1.4);
+            ctx.stroke();
+          }
+          ctx.shadowBlur = 0;
+
+          for (const pt of state.particles) {
+            ctx.fillStyle = pt.color;
+            ctx.globalAlpha = Math.max(0, pt.life / 22);
+            ctx.fillRect(pt.x - 1, pt.y - 1, 2, 2);
+          }
+          ctx.globalAlpha = 1;
+
+          for (const unit of state.units) unit.draw();
+        }
+
+        function loop() {
+          if (width > 1 && height > 1) {
+            update();
+            draw();
+          }
+          requestAnimationFrame(loop);
+        }
+
+        // Seed the battle
+        for (let i = 0; i < 6; i++) {
+          state.units.push(new Drone('probe'));
+          state.units.push(new Drone('swarm'));
+        }
+        loop();
+      })();
+    </script>
+
   </body>
 </html>
