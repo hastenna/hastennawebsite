@@ -1081,10 +1081,14 @@
         <button type="button" id="dev-close">Close</button>
         <button type="button" id="dev-restore">Restore defaults</button>
         <button type="button" id="dev-export">Export</button>
+        <button type="button" id="dev-export-csv">Export CSV</button>
+        <button type="button" id="dev-import-csv-btn">Import CSV</button>
+        <input type="file" id="dev-import-csv" accept=".csv,text/csv" hidden />
       </div>
       <h2>Developer Tuning</h2>
       <div id="dev-status" role="status"></div>
       <div id="dev-fields"></div>
+      <div id="dev-history" style="margin-top:16px;border-top:1px solid #553333;padding-top:8px;"></div>
       <textarea id="dev-export-text" hidden readonly></textarea>
     </div>
 
@@ -1281,7 +1285,10 @@
         for (const k of Object.keys(source)) {
           const sv = source[k];
           const tv = target[k];
-          if (sv && typeof sv === 'object' && !Array.isArray(sv) && tv && typeof tv === 'object' && !Array.isArray(tv)) {
+          // Array properties must use the index-merge path, not wholesale replace
+          if (Array.isArray(sv) && Array.isArray(tv)) {
+            deepMerge(tv, sv);
+          } else if (sv && typeof sv === 'object' && !Array.isArray(sv) && tv && typeof tv === 'object' && !Array.isArray(tv)) {
             deepMerge(tv, sv);
           } else {
             target[k] = deepClone(sv);
@@ -2057,8 +2064,22 @@
       }
 
       function renderShop() {
-        for (const key of Object.keys(state.items)) {
-          byId('shop-list').append(
+        const list = byId('shop-list');
+        list.replaceChildren();
+        const keys = Object.keys(state.items);
+        // Use 1 column on narrow screens (matches the 520px media query), else 2
+        const cols = window.innerWidth <= 520 ? 1 : 2;
+        const rows = Math.ceil(keys.length / cols);
+        // Column-major order so the grid (row-flow) fills down the left column first
+        const ordered = [];
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const idx = c * rows + r;
+            if (idx < keys.length) ordered.push(keys[idx]);
+          }
+        }
+        for (const key of ordered) {
+          list.append(
             createRow(`shop-${key}`, `btn-${key}`, key, () => buyModule(key)),
           );
         }
@@ -2650,6 +2671,16 @@
       loadGame();
       wireTradeBar();
       renderShop();
+      // Re-order shop items if the viewport crosses the 1-col / 2-col breakpoint
+      let lastCols = window.innerWidth <= 520 ? 1 : 2;
+      window.addEventListener('resize', () => {
+        const cols = window.innerWidth <= 520 ? 1 : 2;
+        if (cols !== lastCols) {
+          lastCols = cols;
+          renderShop();
+          updateShop();
+        }
+      });
       updateUI();
       for (let i = 0; i < state.scouts; i++) spawnMiniShip();
       saveGame();
@@ -2809,6 +2840,418 @@
         });
         return result;
       }
+      /* ===== CSV import/export for tuning (plain JS, no deps) ===== */
+      const CSV_HISTORY_KEY = 'hastennaTuningCsvHistory';
+      const CSV_SEQ_KEY = 'hastennaTuningExportSeq';
+      const CSV_HEADERS = ['section','id','key','index','name','field','value','description','effect_boost','effect_mult','effect_speed','effect_discount','effect_per','effect_bonus','effect_swarm'];
+
+      function csvEscape(v) {
+        if (v == null) return '';
+        const s = String(v);
+        if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r')) {
+          return '"' + s.replace(/"/g, '""') + '"';
+        }
+        return s;
+      }
+      function parseCSV(text) {
+        const rows = [];
+        let row = [];
+        let cur = '';
+        let inQuotes = false;
+        for (let i = 0; i < text.length; i++) {
+          const c = text[i];
+          if (inQuotes) {
+            if (c === '"') {
+              if (text[i + 1] === '"') { cur += '"'; i++; }
+              else inQuotes = false;
+            } else cur += c;
+          } else {
+            if (c === '"') inQuotes = true;
+            else if (c === ',') { row.push(cur); cur = ''; }
+            else if (c === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
+            else if (c === '\r') { /* ignore */ }
+            else cur += c;
+          }
+        }
+        if (cur || row.length) { row.push(cur); rows.push(row); }
+        if (!rows.length) return [];
+        const headers = rows[0].map(h => h.trim());
+        const out = [];
+        for (let r = 1; r < rows.length; r++) {
+          if (rows[r].length === 1 && rows[r][0] === '') continue;
+          const obj = {};
+          headers.forEach((h, i) => { if (h) obj[h] = rows[r][i] != null ? rows[r][i] : ''; });
+          out.push(obj);
+        }
+        return out;
+      }
+      function formatValue(v) {
+        if (typeof v === 'number') {
+          if (!Number.isFinite(v)) return '';
+          if (Math.abs(v) >= 1e6 || (Math.abs(v) > 0 && Math.abs(v) < 1e-4)) return v.toExponential(10).replace(/\.?0+e/, 'e');
+          return String(v);
+        }
+        return v == null ? '' : String(v);
+      }
+      function parseValue(s, isNumber) {
+        if (s == null || s === '') return null;
+        if (!isNumber) return s;
+        const n = Number(s);
+        return Number.isFinite(n) ? n : NaN;
+      }
+
+      const FIXED = {
+        modules: Object.keys(DEFAULT_TUNING.modules),
+        lifetimeMilestones: DEFAULT_TUNING.lifetimeMilestones.map(u => u.id),
+        echoLayers: DEFAULT_TUNING.echoLayers.map(u => u.id),
+        masteryLevels: DEFAULT_TUNING.mastery.levels.map(l => l.idSuffix),
+        tapMilestones: DEFAULT_TUNING.tapMilestones.map(u => u.id),
+        clickUpgrades: DEFAULT_TUNING.clickUpgrades.map(u => u.id),
+        hyperUpgrades: DEFAULT_TUNING.hyperUpgrades.map(u => u.id),
+      };
+
+      function describe(section, id, key, index, field) {
+        if (section === 'modules') return `${field} for module ${key}`;
+        if (section === 'economy') return index !== '' ? `speed milestone #${index}` : `${field} economy parameter`;
+        if (section === 'lifetimeMilestones') return `${field || 'effect'} for lifetime milestone ${id}`;
+        if (section === 'echoLayers') return `${field} for echo layer ${id}`;
+        if (section === 'mastery') return id ? `${field} for mastery level ${id}` : `${field} mastery parameter`;
+        if (section === 'tapMilestones') return `${field} for tap milestone ${id}`;
+        if (section === 'clickUpgrades') return `${field} for click upgrade ${id}`;
+        if (section === 'clickAmplifiers') return `${field} amplifier formula parameter`;
+        if (section === 'hyperUpgrades') return `${field} for hyper upgrade ${id}`;
+        if (section === 'clicking') return `${field} clicking parameter`;
+        if (section === 'ascension') return `${field} ascension parameter`;
+        if (section === 'swarmStep') return 'swarm step size';
+        if (section === 'hypermode') return index !== '' ? `${field} for hypermode tier #${index}` : `${field} hypermode parameter`;
+        if (section === 'scouts') return `${field} scouts parameter`;
+        return `${section} ${field}`;
+      }
+
+      function generateCSV(tuning) {
+        const rows = [CSV_HEADERS];
+        function add(section, id, key, index, name, field, value, extra = {}) {
+          const desc = describe(section, id || '', key || '', index !== '' && index != null ? index : '', field || '');
+          const r = [
+            section, id || '', key || '', index != null && index !== '' ? index : '', name || '', field || '',
+            formatValue(value), desc,
+            extra.boost || '', extra.mult || '', extra.speed || '', extra.discount || '', extra.per || '', extra.bonus || '', extra.swarm || ''
+          ];
+          rows.push(r);
+        }
+        // modules
+        for (const [key, mod] of Object.entries(tuning.modules)) {
+          add('modules', '', key, '', mod.name, 'name', mod.name);
+          add('modules', '', key, '', '', 'baseCost', mod.baseCost);
+          add('modules', '', key, '', '', 'power', mod.power);
+          add('modules', '', key, '', '', 'interval', mod.interval);
+        }
+        // economy
+        add('economy', '', '', '', '', 'costGrowth', tuning.economy.costGrowth);
+        add('economy', '', '', '', '', 'sellRate', tuning.economy.sellRate);
+        add('economy', '', '', '', '', 'speedFactor', tuning.economy.speedFactor);
+        add('economy', '', '', '', '', 'offlineCapMs', tuning.economy.offlineCapMs);
+        tuning.economy.speedMilestones.forEach((v, i) => add('economy', '', '', i, '', 'speedMilestones', v));
+        // lifetime
+        for (const u of tuning.lifetimeMilestones) {
+          const eff = u.effect || {};
+          const extra = { boost: eff.boost, mult: eff.mult, speed: eff.speed, discount: eff.discount, per: eff.per, bonus: eff.bonus, swarm: eff.swarm };
+          add('lifetimeMilestones', u.id, '', '', u.name, 'goal', u.goal, extra);
+          add('lifetimeMilestones', u.id, '', '', '', 'cost', u.cost);
+          add('lifetimeMilestones', u.id, '', '', '', 'name', u.name);
+        }
+        // echo
+        for (const u of tuning.echoLayers) {
+          add('echoLayers', u.id, '', '', u.name, 'goal', u.goal);
+          add('echoLayers', u.id, '', '', '', 'cost', u.cost);
+          add('echoLayers', u.id, '', '', '', 'name', u.name);
+          add('echoLayers', u.id, '', '', '', 'mult', u.mult);
+        }
+        // mastery
+        add('mastery', '', '', '', '', 'mult', tuning.mastery.mult);
+        for (const lv of tuning.mastery.levels) {
+          add('mastery', lv.idSuffix, '', '', lv.rank, 'goal', lv.goal);
+          add('mastery', lv.idSuffix, '', '', '', 'costFactor', lv.costFactor);
+          add('mastery', lv.idSuffix, '', '', '', 'rank', lv.rank);
+        }
+        // tap
+        for (const u of tuning.tapMilestones) {
+          add('tapMilestones', u.id, '', '', u.name, 'name', u.name);
+          add('tapMilestones', u.id, '', '', '', 'goal', u.goal);
+          add('tapMilestones', u.id, '', '', '', 'cost', u.cost);
+          add('tapMilestones', u.id, '', '', '', 'mult', u.mult);
+        }
+        // click upgrades
+        for (const u of tuning.clickUpgrades) {
+          add('clickUpgrades', u.id, '', '', u.name, 'name', u.name);
+          add('clickUpgrades', u.id, '', '', '', 'per', u.per);
+          add('clickUpgrades', u.id, '', '', '', 'goal', u.goal);
+          add('clickUpgrades', u.id, '', '', '', 'cost', u.cost);
+        }
+        // amplifiers
+        for (const f of ['count','goalBase','costDivisor','valueBase','valueExp']) {
+          add('clickAmplifiers', '', '', '', '', f, tuning.clickAmplifiers[f]);
+        }
+        // hyper upgrades
+        for (const u of tuning.hyperUpgrades) {
+          add('hyperUpgrades', u.id, '', '', u.name, 'name', u.name);
+          add('hyperUpgrades', u.id, '', '', '', 'cps', u.cps);
+          add('hyperUpgrades', u.id, '', '', '', 'goal', u.goal);
+          add('hyperUpgrades', u.id, '', '', '', 'cost', u.cost);
+        }
+        // clicking
+        add('clicking', '', '', '', '', 'baseClick', tuning.clicking.baseClick);
+        add('clicking', '', '', '', '', 'clickRewardExponent', tuning.clicking.clickRewardExponent);
+        // ascension
+        for (const f of ['threshold','divisor','exponent','finalDivisor']) add('ascension', '', '', '', '', f, tuning.ascension[f]);
+        // swarm
+        add('swarmStep', '', '', '', '', '', tuning.swarmStep);
+        // hypermode
+        for (const f of ['durationMs','baseAutoCps','minFraction','minFloor']) add('hypermode', '', '', '', '', f, tuning.hypermode[f]);
+        tuning.hypermode.tiers.forEach((tier, i) => {
+          add('hypermode', '', 'tiers', i, '', 'maxLog10', tier.maxLog10);
+          add('hypermode', '', 'tiers', i, '', 'maxMult', tier.maxMult);
+        });
+        // scouts
+        for (const f of ['firstSpawnMs','intervalMs','backlogLimitMs']) add('scouts', '', '', '', '', f, tuning.scouts[f]);
+
+        return rows.map(r => r.map(csvEscape).join(',')).join('\n');
+      }
+
+      function loadPersistedTuning() {
+        const t = deepClone(DEFAULT_TUNING);
+        try {
+          const raw = localStorage.getItem(TUNING_KEY);
+          if (raw) {
+            const overrides = JSON.parse(raw);
+            if (overrides && typeof overrides === 'object') deepMerge(t, overrides);
+          }
+        } catch (e) { /* ignore, use defaults */ }
+        return t;
+      }
+
+      function applyCSVImport(rows) {
+        const next = deepClone(TUNING); // merge onto current
+        const errors = [];
+        const knownSections = new Set(['modules','economy','lifetimeMilestones','echoLayers','mastery','tapMilestones','clickUpgrades','clickAmplifiers','hyperUpgrades','clicking','ascension','swarmStep','hypermode','scouts']);
+        for (const row of rows) {
+          const section = (row.section || '').trim();
+          if (!section) continue;
+          if (!knownSections.has(section)) {
+            errors.push(`${section}: unknown section`);
+            continue;
+          }
+          const id = (row.id || '').trim();
+          const key = (row.key || '').trim();
+          const indexStr = (row.index || '').trim();
+          const index = indexStr === '' ? null : Number(indexStr);
+          const field = (row.field || '').trim();
+          const rawVal = row.value;
+          // validate id/key/field known
+          if (section === 'modules') {
+            if (!FIXED.modules.includes(key)) { errors.push(`modules.${key}.${field}: unknown key`); continue; }
+            if (!['name','baseCost','power','interval'].includes(field)) { errors.push(`modules.${key}.${field}: unknown field`); continue; }
+            const num = field !== 'name';
+            const v = parseValue(rawVal, num);
+            if (num && !Number.isFinite(v)) { errors.push(`modules.${key}.${field}: must be a finite number`); continue; }
+            next.modules[key][field] = v;
+          } else if (section === 'economy') {
+            if (field === 'speedMilestones') {
+              if (index == null || !Number.isInteger(index) || index < 0) { errors.push(`economy.speedMilestones[${indexStr}]: invalid index`); continue; }
+              const v = parseValue(rawVal, true);
+              if (!Number.isFinite(v) || !(v > 0)) { errors.push(`economy.speedMilestones[${index}]: must be greater than 0`); continue; }
+              while (next.economy.speedMilestones.length <= index) next.economy.speedMilestones.push(0);
+              next.economy.speedMilestones[index] = v;
+            } else if (['costGrowth','sellRate','speedFactor','offlineCapMs'].includes(field)) {
+              const v = parseValue(rawVal, true);
+              if (!Number.isFinite(v)) { errors.push(`economy.${field}: must be a finite number`); continue; }
+              next.economy[field] = v;
+            } else errors.push(`economy.${field}: unknown field`);
+          } else if (section === 'lifetimeMilestones') {
+            if (!FIXED.lifetimeMilestones.includes(id)) { errors.push(`lifetimeMilestones/${id}/${field || 'effect'}: unknown or changed id`); continue; }
+            const u = next.lifetimeMilestones.find(x => x.id === id);
+            if (!u) continue;
+            if (field === 'goal' || field === 'cost') {
+              const v = parseValue(rawVal, true);
+              if (!Number.isFinite(v) || v < 0) { errors.push(`lifetimeMilestones/${id}/${field}: must be 0 or greater`); continue; }
+              u[field] = v;
+            } else if (field === 'name') {
+              u.name = parseValue(rawVal, false) || u.name;
+            } else if (field) errors.push(`lifetimeMilestones/${id}/${field}: unknown field`);
+            // effects on any row for the id
+            if (row.effect_boost || row.effect_mult || row.effect_speed || row.effect_discount || row.effect_per || row.effect_bonus || row.effect_swarm) {
+              u.effect = u.effect || {};
+              if (row.effect_boost) u.effect.boost = row.effect_boost;
+              if (row.effect_mult) u.effect.mult = parseValue(row.effect_mult, true);
+              if (row.effect_speed) u.effect.speed = parseValue(row.effect_speed, true);
+              if (row.effect_discount) u.effect.discount = parseValue(row.effect_discount, true);
+              if (row.effect_per) u.effect.per = row.effect_per;
+              if (row.effect_bonus) u.effect.bonus = parseValue(row.effect_bonus, true);
+              if (row.effect_swarm) u.effect.swarm = parseValue(row.effect_swarm, true);
+            }
+          } else if (section === 'echoLayers') {
+            if (!FIXED.echoLayers.includes(id)) { errors.push(`echoLayers/${id}/${field}: unknown or changed id`); continue; }
+            const u = next.echoLayers.find(x => x.id === id);
+            if (!u) continue;
+            if (['goal','cost','mult'].includes(field)) {
+              const v = parseValue(rawVal, true);
+              if (!Number.isFinite(v)) { errors.push(`echoLayers/${id}/${field}: must be a finite number`); continue; }
+              u[field] = v;
+            } else if (field === 'name') u.name = parseValue(rawVal, false) || u.name;
+            else if (field) errors.push(`echoLayers/${id}/${field}: unknown field`);
+          } else if (section === 'mastery') {
+            if (id) {
+              if (!FIXED.masteryLevels.includes(id)) { errors.push(`mastery/${id}/${field}: unknown or changed idSuffix`); continue; }
+              const lv = next.mastery.levels.find(x => x.idSuffix === id);
+              if (!lv) continue;
+              if (field === 'goal' || field === 'costFactor') {
+                const v = parseValue(rawVal, true);
+                if (!Number.isFinite(v) || !(v > 0)) { errors.push(`mastery/${id}/${field}: must be greater than 0`); continue; }
+                lv[field] = v;
+              } else if (field === 'rank') lv.rank = parseValue(rawVal, false) || lv.rank;
+              else if (field) errors.push(`mastery/${id}/${field}: unknown field`);
+            } else if (field === 'mult') {
+              const v = parseValue(rawVal, true);
+              if (!Number.isFinite(v) || !(v > 0)) { errors.push(`mastery.mult: must be greater than 0`); continue; }
+              next.mastery.mult = v;
+            } else if (field) errors.push(`mastery.${field}: unknown field`);
+          } else if (section === 'tapMilestones') {
+            if (!FIXED.tapMilestones.includes(id)) { errors.push(`tapMilestones/${id}/${field}: unknown or changed id`); continue; }
+            const u = next.tapMilestones.find(x => x.id === id);
+            if (!u) continue;
+            if (['goal','cost','mult'].includes(field)) {
+              const v = parseValue(rawVal, true);
+              if (!Number.isFinite(v)) { errors.push(`tapMilestones/${id}/${field}: must be a finite number`); continue; }
+              u[field] = v;
+            } else if (field === 'name') u.name = parseValue(rawVal, false) || u.name;
+            else if (field) errors.push(`tapMilestones/${id}/${field}: unknown field`);
+          } else if (section === 'clickUpgrades') {
+            if (!FIXED.clickUpgrades.includes(id)) { errors.push(`clickUpgrades/${id}/${field}: unknown or changed id`); continue; }
+            const u = next.clickUpgrades.find(x => x.id === id);
+            if (!u) continue;
+            if (['per','goal','cost'].includes(field)) {
+              const v = parseValue(rawVal, true);
+              if (!Number.isFinite(v)) { errors.push(`clickUpgrades/${id}/${field}: must be a finite number`); continue; }
+              u[field] = v;
+            } else if (field === 'name') u.name = parseValue(rawVal, false) || u.name;
+            else if (field) errors.push(`clickUpgrades/${id}/${field}: unknown field`);
+          } else if (section === 'clickAmplifiers') {
+            if (!['count','goalBase','costDivisor','valueBase','valueExp'].includes(field)) { errors.push(`clickAmplifiers.${field}: unknown field`); continue; }
+            const v = parseValue(rawVal, true);
+            if (!Number.isFinite(v)) { errors.push(`clickAmplifiers.${field}: must be a finite number`); continue; }
+            next.clickAmplifiers[field] = v;
+          } else if (section === 'hyperUpgrades') {
+            if (!FIXED.hyperUpgrades.includes(id)) { errors.push(`hyperUpgrades/${id}/${field}: unknown or changed id`); continue; }
+            const u = next.hyperUpgrades.find(x => x.id === id);
+            if (!u) continue;
+            if (['cps','goal','cost'].includes(field)) {
+              const v = parseValue(rawVal, true);
+              if (!Number.isFinite(v)) { errors.push(`hyperUpgrades/${id}/${field}: must be a finite number`); continue; }
+              u[field] = v;
+            } else if (field === 'name') u.name = parseValue(rawVal, false) || u.name;
+            else if (field) errors.push(`hyperUpgrades/${id}/${field}: unknown field`);
+          } else if (section === 'clicking') {
+            if (!['baseClick','clickRewardExponent'].includes(field)) { errors.push(`clicking.${field}: unknown field`); continue; }
+            const v = parseValue(rawVal, true);
+            if (!Number.isFinite(v)) { errors.push(`clicking.${field}: must be a finite number`); continue; }
+            next.clicking[field] = v;
+          } else if (section === 'ascension') {
+            if (!['threshold','divisor','exponent','finalDivisor'].includes(field)) { errors.push(`ascension.${field}: unknown field`); continue; }
+            const v = parseValue(rawVal, true);
+            if (!Number.isFinite(v)) { errors.push(`ascension.${field}: must be a finite number`); continue; }
+            next.ascension[field] = v;
+          } else if (section === 'swarmStep') {
+            const v = parseValue(rawVal, true);
+            if (!Number.isFinite(v) || !(v > 0)) { errors.push(`swarmStep: must be greater than 0`); continue; }
+            next.swarmStep = v;
+          } else if (section === 'hypermode') {
+            if (key === 'tiers' || field === 'maxLog10' || field === 'maxMult') {
+              if (index == null || !Number.isInteger(index) || index < 0) { errors.push(`hypermode.tiers[${indexStr}]: invalid index`); continue; }
+              while (next.hypermode.tiers.length <= index) next.hypermode.tiers.push({ maxLog10: 1, maxMult: 1 });
+              const v = parseValue(rawVal, true);
+              if (!Number.isFinite(v) || !(v > 0)) { errors.push(`hypermode.tiers[${index}].${field}: must be greater than 0`); continue; }
+              next.hypermode.tiers[index][field] = v;
+            } else if (['durationMs','baseAutoCps','minFraction','minFloor'].includes(field)) {
+              const v = parseValue(rawVal, true);
+              if (!Number.isFinite(v)) { errors.push(`hypermode.${field}: must be a finite number`); continue; }
+              next.hypermode[field] = v;
+            } else errors.push(`hypermode.${field}: unknown field`);
+          } else if (section === 'scouts') {
+            if (!['firstSpawnMs','intervalMs','backlogLimitMs'].includes(field)) { errors.push(`scouts.${field}: unknown field`); continue; }
+            const v = parseValue(rawVal, true);
+            if (!Number.isFinite(v)) { errors.push(`scouts.${field}: must be a finite number`); continue; }
+            next.scouts[field] = v;
+          }
+        }
+        if (errors.length) return { error: errors[0] }; // reject whole on first
+        const valErr = validateTuning(next);
+        if (valErr) return { error: valErr };
+        return { tuning: next };
+      }
+
+      function downloadText(filename, text) {
+        const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        // Keep the URL alive briefly so the download can start
+        setTimeout(() => {
+          URL.revokeObjectURL(url);
+          a.remove();
+        }, 1500);
+        // Also expose a clickable fallback link in the status area
+        const status = byId('dev-status');
+        if (status) {
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = filename;
+          link.textContent = filename;
+          link.style.color = '#ff8888';
+          link.style.marginLeft = '8px';
+          status.textContent = 'Download started: ';
+          status.appendChild(link);
+          status.appendChild(document.createTextNode(' (click if the browser blocked the automatic download)'));
+        }
+      }
+      function nextExportSeq() {
+        let n = Number(localStorage.getItem(CSV_SEQ_KEY)) || 0;
+        n += 1;
+        localStorage.setItem(CSV_SEQ_KEY, String(n));
+        return n;
+      }
+      function addToHistory(id, filename, csv) {
+        let hist = [];
+        try { hist = JSON.parse(localStorage.getItem(CSV_HISTORY_KEY) || '[]'); } catch { hist = []; }
+        hist.unshift({ id, filename, timestamp: Date.now(), csv });
+        if (hist.length > 20) hist = hist.slice(0, 20);
+        localStorage.setItem(CSV_HISTORY_KEY, JSON.stringify(hist));
+      }
+      function renderHistory() {
+        const el = byId('dev-history');
+        if (!el) return;
+        let hist = [];
+        try { hist = JSON.parse(localStorage.getItem(CSV_HISTORY_KEY) || '[]'); } catch { hist = []; }
+        if (!hist.length) { el.innerHTML = '<div style="color:#888;font-size:0.75rem;">No CSV export history yet.</div>'; return; }
+        el.innerHTML = '<div style="color:#ff1a1a;font-weight:bold;margin-bottom:6px;">CSV Export History (last 20)</div>';
+        for (const item of hist) {
+          const div = document.createElement('div');
+          div.style.cssText = 'display:flex;gap:8px;align-items:center;margin:3px 0;font-size:0.75rem;';
+          const when = new Date(item.timestamp).toISOString().replace('T', ' ').slice(0, 19);
+          div.innerHTML = `<span style="min-width:140px;">${item.filename}</span><span style="color:#888;">${when}</span>`;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = 'Download';
+          btn.style.cssText = 'font:inherit;padding:2px 8px;background:#000;color:#ff1a1a;border:1px solid #ff1a1a;cursor:pointer;';
+          btn.onclick = () => downloadText(item.filename, item.csv);
+          div.append(btn);
+          el.append(div);
+        }
+      }
+
       function openDev() {
         document.body.classList.add('dev-mode');
         const panel = byId('dev-panel');
@@ -2818,8 +3261,12 @@
         renderDevFields(TUNING, '', container);
         byId('dev-export-text').hidden = true;
         byId('dev-status').textContent = '';
+        renderHistory();
       }
       function closeDev() {
+        // Discard any unsaved import: revert to last persisted overrides
+        const persisted = loadPersistedTuning();
+        applyTuning(persisted, false);
         document.body.classList.remove('dev-mode');
         byId('dev-panel').hidden = true;
       }
@@ -2833,7 +3280,17 @@
           return;
         }
         applyTuning(collected, true);
-        byId('dev-status').textContent = 'Saved and applied.';
+        // Export full effective CSV, download, add to history
+        const csv = generateCSV(TUNING);
+        const seq = nextExportSeq();
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const stamp = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+        const filename = `hastenna-tuning-${stamp}-${String(seq).padStart(3, '0')}.csv`;
+        downloadText(filename, csv);
+        addToHistory(seq, filename, csv);
+        renderHistory();
+        byId('dev-status').textContent = 'Saved, applied, and CSV exported.';
       });
       byId('dev-restore').addEventListener('click', () => {
         if (!confirm('Restore default tuning values? This removes your browser overrides.')) return;
@@ -2850,6 +3307,43 @@
         ta.select();
         byId('dev-status').textContent =
           'Copy the text below and paste it over the DEFAULT_TUNING block in the source file, then commit.';
+      });
+      byId('dev-export-csv').addEventListener('click', () => {
+        const csv = generateCSV(TUNING);
+        const seq = nextExportSeq();
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const stamp = `${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+        const filename = `hastenna-tuning-${stamp}-${String(seq).padStart(3, '0')}.csv`;
+        downloadText(filename, csv);
+        addToHistory(seq, filename, csv);
+        renderHistory();
+      });
+      byId('dev-import-csv-btn').addEventListener('click', () => byId('dev-import-csv').click());
+      byId('dev-import-csv').addEventListener('change', (ev) => {
+        const file = ev.target.files && ev.target.files[0];
+        ev.target.value = ''; // allow re-select same file
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const text = String(reader.result || '');
+            const rows = parseCSV(text);
+            if (!rows.length) { byId('dev-status').textContent = 'CSV empty or unreadable.'; return; }
+            const result = applyCSVImport(rows);
+            if (result.error) {
+              byId('dev-status').textContent = 'Import rejected: ' + result.error;
+              return;
+            }
+            applyTuning(result.tuning, false); // apply live, no persist
+            openDev(); // refresh fields from imported
+            byId('dev-status').textContent = 'CSV imported and applied to the running game (not saved). Close discards it.';
+          } catch (e) {
+            byId('dev-status').textContent = 'Import failed: ' + (e.message || e);
+          }
+        };
+        reader.onerror = () => { byId('dev-status').textContent = 'Could not read the file.'; };
+        reader.readAsText(file);
       });
       if (startupNotice) notify(startupNotice);
       updateDevButton();
