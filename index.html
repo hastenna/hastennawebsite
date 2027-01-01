@@ -763,12 +763,17 @@
         flex-wrap: nowrap;
         gap: 7px;
         align-items: center;
-        overflow-x: auto;
+        box-sizing: border-box;
+        height: 52px;
+        min-height: 52px;
+        max-height: 52px;
+        overflow-x: hidden;
         overflow-y: hidden;
-        min-height: 52px; /* keep height even when empty so panel doesn't collapse */
         padding: 2px 2px 6px 2px;
-        scrollbar-width: thin;
-        scrollbar-color: var(--border-red) transparent;
+        scrollbar-width: none;
+      }
+      .upgrade-grid::-webkit-scrollbar {
+        display: none;
       }
       .up-tile {
         flex: 0 0 40px;
@@ -864,7 +869,7 @@
         display: block;
         width: 100%;
         height: 100%;
-        cursor: default;
+        cursor: crosshair;
       }
 
       /* ===== Hypermode: scout ships, badge, and pulsing borders ===== */
@@ -4194,10 +4199,21 @@
         ro.observe(canvas.parentElement);
         resize();
 
+        // Click inside the sim panel creates a local outward blast
+        canvas.style.cursor = 'crosshair';
+        canvas.addEventListener('click', (e) => {
+          const rect = canvas.getBoundingClientRect();
+          const scaleX = canvas.width / rect.width;
+          const scaleY = canvas.height / rect.height;
+          const x = (e.clientX - rect.left) * scaleX;
+          const y = (e.clientY - rect.top) * scaleY;
+          clickExplosion(x, y);
+        });
+
         // ===== Tunable constants (easy to adjust) =====
         let FISH_RADIUS = 1.2;
         let PREDATOR_START_RADIUS = FISH_RADIUS * 2;
-        let TARGET_FISH_COUNT = 180; // optimized for 300 smooth
+        let TARGET_FISH_COUNT = 300; // optimized for 300 smooth
         let SPAWN_INTERVAL_MS = 500;
 
         // Boids
@@ -4212,10 +4228,10 @@
         const REPEL_SCALE = 7.6;        // 0.5 * 7.6 = original 3.8
         const SUCTION_SCALE = 3.2;      // 0.5 * 3.2 = original 1.6
         let SEPARATION_WEIGHT = 0.5;
-        let ALIGN_WEIGHT = 0.14;
+        let ALIGN_WEIGHT = 0.4;
         let COHESION_WEIGHT = 0.2;
-        let WALL_MARGIN = 22;
-        let WALL_FORCE = 0.5;
+        let WALL_MARGIN = 10;
+        let WALL_FORCE = 1.0;
         let PREDATOR_REPEL_DIST = 58;
         let PREDATOR_REPEL_STRENGTH = 0.5;
         let SUCTION_STRENGTH = 0.5; // mild inward pull just outside the dense avoidance
@@ -4290,6 +4306,12 @@
         let FLING_BOUNCE_MAX = 3;
         let FLING_ENERGY_LOSS = 0.72;
 
+        // Click blast (player-triggered persistent outward force field)
+        let CLICK_EXPLOSION_RADIUS = 130;
+        let CLICK_EXPLOSION_STRENGTH = 8.25;
+        let CLICK_EXPLOSION_FALLOFF = 0.00;
+        let CLICK_EXPLOSION_DURATION = 300;
+
         // ===== State =====
         let fish = [];
         let predator = null;
@@ -4297,6 +4319,7 @@
         let eatFlash = 0;
         let exploding = false;
         let explosionTimer = 0;
+        let clickBlasts = []; // {x, y, age, life} for visual rings
 
         class Fish {
           constructor(x, y, vx, vy) {
@@ -4364,8 +4387,6 @@
                 Math.cos(a) * (0.4 + Math.random() * 0.6),
                 Math.sin(a) * (0.4 + Math.random() * 0.6)
               );
-              f.flinging = true;
-              f.bouncesLeft = FLING_BOUNCE_MIN + Math.floor(Math.random() * (FLING_BOUNCE_MAX - FLING_BOUNCE_MIN + 1));
               fish.push(f);
             } else {
               spawnFishFromEdge();
@@ -4430,17 +4451,19 @@
           for (let i = fish.length - 1; i >= 0; i--) {
             const f = fish[i];
             if (f.flinging) {
-              // Simple velocity reflection with energy loss
+              // Rapid slowdown so the fling feels punchy but short-lived
+              f.vx *= 0.78;
+              f.vy *= 0.78;
               f.x += f.vx * dt60;
               f.y += f.vy * dt60;
-              let bounced = false;
-              if (f.x < FISH_RADIUS) { f.x = FISH_RADIUS; f.vx = Math.abs(f.vx) * FLING_ENERGY_LOSS; bounced = true; }
-              if (f.x > width - FISH_RADIUS) { f.x = width - FISH_RADIUS; f.vx = -Math.abs(f.vx) * FLING_ENERGY_LOSS; bounced = true; }
-              if (f.y < FISH_RADIUS) { f.y = FISH_RADIUS; f.vy = Math.abs(f.vy) * FLING_ENERGY_LOSS; bounced = true; }
-              if (f.y > height - FISH_RADIUS) { f.y = height - FISH_RADIUS; f.vy = -Math.abs(f.vy) * FLING_ENERGY_LOSS; bounced = true; }
-              if (bounced) f.bouncesLeft--;
-              if (f.bouncesLeft <= 0) f.flinging = false;
-              // Trail (skip when many entities for performance)
+              // Soft wall bounce with energy loss
+              if (f.x < FISH_RADIUS) { f.x = FISH_RADIUS; f.vx = Math.abs(f.vx) * 0.6; }
+              if (f.x > width - FISH_RADIUS) { f.x = width - FISH_RADIUS; f.vx = -Math.abs(f.vx) * 0.6; }
+              if (f.y < FISH_RADIUS) { f.y = FISH_RADIUS; f.vy = Math.abs(f.vy) * 0.6; }
+              if (f.y > height - FISH_RADIUS) { f.y = height - FISH_RADIUS; f.vy = -Math.abs(f.vy) * 0.6; }
+              // Rejoin the flock as soon as speed drops
+              const sp = Math.hypot(f.vx, f.vy);
+              if (sp < 1.2) f.flinging = false;
               if (fish.length <= 160) {
                 f.trail.push(acquirePoint(f.x, f.y));
                 if (f.trail.length > FISH_TRAIL_MAX) releasePoint(f.trail.shift());
@@ -4554,14 +4577,51 @@
             const speed = baseSpeed * (0.7 + Math.random() * 0.6);
             f.vx = (dx / dist) * speed;
             f.vy = (dy / dist) * speed;
-            f.flinging = true;
-            f.bouncesLeft = FLING_BOUNCE_MIN + Math.floor(Math.random() * (FLING_BOUNCE_MAX - FLING_BOUNCE_MIN + 1));
+            // Do not mark as flinging — fish stay in the flock and remain interactable.
           }
           // Reset predator rapidly
           setTimeout(() => {
             resetPredator();
             spawnExtraToTarget();
           }, 180);
+        }
+
+        // Player click: spawn a persistent outward force field
+        function clickExplosion(cx, cy) {
+          if (CLICK_EXPLOSION_RADIUS <= 0 || CLICK_EXPLOSION_DURATION <= 0) return;
+          clickBlasts.push({
+            x: cx,
+            y: cy,
+            age: 0,
+            life: CLICK_EXPLOSION_DURATION,
+            radius: CLICK_EXPLOSION_RADIUS
+          });
+        }
+
+        // Continuously push any boids currently inside active blast fields
+        function applyClickBlasts(dt60) {
+          if (!clickBlasts.length) return;
+          for (const b of clickBlasts) {
+            const lifeT = 1 - b.age / b.life; // 1 at start → 0 at end
+            if (lifeT <= 0) continue;
+            const r = b.radius;
+            const r2 = r * r;
+            const strength = CLICK_EXPLOSION_STRENGTH * lifeT * dt60;
+            for (const f of fish) {
+              const dx = f.x - b.x;
+              const dy = f.y - b.y;
+              const d2 = dx * dx + dy * dy;
+              if (d2 > r2 || d2 < 0.25) continue;
+              const dist = Math.sqrt(d2);
+              const falloff = 1 - (dist / r) * CLICK_EXPLOSION_FALLOFF;
+              const push = strength * Math.max(0.1, falloff) * (0.85 + Math.random() * 0.3);
+              const inv = 1 / dist;
+              f.vx += dx * inv * push;
+              f.vy += dy * inv * push;
+              // Short punchy fling — rapid slowdown in updateFish lets them rejoin quickly
+              f.flinging = true;
+            }
+          }
         }
 
         function getClosestFish() {
@@ -4666,6 +4726,17 @@
             ctx.arc(predator.cx, predator.cy, Math.min(width, height) * (1 - t) * 0.6, 0, Math.PI * 2);
             ctx.fill();
           }
+
+          // Click-blast rings (expand slightly while active)
+          for (const b of clickBlasts) {
+            const t = b.age / b.life;
+            const rad = b.radius * (0.35 + t * 0.65);
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, rad, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(255, 80, 80, ${(1 - t) * 0.6})`;
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+          }
         }
 
         let previous = performance.now();
@@ -4673,6 +4744,17 @@
           if (width <= 1 || height <= 1) return;
           const dt = Math.min((now - previous) / 1000, 0.05); // seconds, capped
           previous = now;
+
+          // Age click-blast visuals and apply continuous outward force
+          if (clickBlasts.length) {
+            const ms = dt * 1000;
+            const dt60 = dt * 60;
+            applyClickBlasts(dt60);
+            for (let i = clickBlasts.length - 1; i >= 0; i--) {
+              clickBlasts[i].age += ms;
+              if (clickBlasts[i].age >= clickBlasts[i].life) clickBlasts.splice(i, 1);
+            }
+          }
 
           if (!exploding) {
             if (now - lastSpawn > SPAWN_INTERVAL_MS) {
@@ -4764,6 +4846,11 @@
           { group: 'Fling', key: 'FLING_BOUNCE_MIN', label: 'Bounces min', min: 0, max: 8, step: 1, dec: 0 },
           { group: 'Fling', key: 'FLING_BOUNCE_MAX', label: 'Bounces max', min: 0, max: 10, step: 1, dec: 0 },
           { group: 'Fling', key: 'FLING_ENERGY_LOSS', label: 'Energy loss', min: 0.3, max: 1, step: 0.01, dec: 2 },
+
+          { group: 'Click Blast', key: 'CLICK_EXPLOSION_RADIUS', label: 'Blast radius', min: 15, max: 280, step: 5, dec: 0 },
+          { group: 'Click Blast', key: 'CLICK_EXPLOSION_STRENGTH', label: 'Blast strength', min: 0.5, max: 15, step: 0.25, dec: 2 },
+          { group: 'Click Blast', key: 'CLICK_EXPLOSION_FALLOFF', label: 'Blast falloff', min: 0, max: 1, step: 0.05, dec: 2 },
+          { group: 'Click Blast', key: 'CLICK_EXPLOSION_DURATION', label: 'Blast duration (ms)', min: 100, max: 2000, step: 50, dec: 0 },
         ];
         window.getSimParamDefs = () => SIM_PARAM_DEFS;
         window.getSimParamDefs = () => SIM_PARAM_DEFS;
@@ -4799,6 +4886,10 @@
             case 'FLING_BOUNCE_MIN': return FLING_BOUNCE_MIN;
             case 'FLING_BOUNCE_MAX': return FLING_BOUNCE_MAX;
             case 'FLING_ENERGY_LOSS': return FLING_ENERGY_LOSS;
+            case 'CLICK_EXPLOSION_RADIUS': return CLICK_EXPLOSION_RADIUS;
+            case 'CLICK_EXPLOSION_STRENGTH': return CLICK_EXPLOSION_STRENGTH;
+            case 'CLICK_EXPLOSION_FALLOFF': return CLICK_EXPLOSION_FALLOFF;
+            case 'CLICK_EXPLOSION_DURATION': return CLICK_EXPLOSION_DURATION;
             default: return undefined;
           }
         };
@@ -4836,22 +4927,30 @@
             case 'FLING_BOUNCE_MIN': FLING_BOUNCE_MIN = Math.max(0, Math.floor(v)); break;
             case 'FLING_BOUNCE_MAX': FLING_BOUNCE_MAX = Math.max(0, Math.floor(v)); break;
             case 'FLING_ENERGY_LOSS': FLING_ENERGY_LOSS = Math.min(1, Math.max(0, v)); break;
+            case 'CLICK_EXPLOSION_RADIUS': CLICK_EXPLOSION_RADIUS = Math.max(0, v); break;
+            case 'CLICK_EXPLOSION_STRENGTH': CLICK_EXPLOSION_STRENGTH = Math.max(0, v); break;
+            case 'CLICK_EXPLOSION_FALLOFF': CLICK_EXPLOSION_FALLOFF = Math.min(1, Math.max(0, v)); break;
+            case 'CLICK_EXPLOSION_DURATION': CLICK_EXPLOSION_DURATION = Math.max(50, v); break;
           }
         };
         window.resetSimParams = () => {
           // Hard defaults matching the original constants
           const defaults = {
-            FISH_RADIUS: 1.2, TARGET_FISH_COUNT: 90, SPAWN_INTERVAL_MS: 500,
+            FISH_RADIUS: 1.2, TARGET_FISH_COUNT: 300, SPAWN_INTERVAL_MS: 500,
             SEPARATION_DIST: 16, ALIGN_DIST: 32, COHESION_DIST: 42,
-            SEPARATION_WEIGHT: 0.5, ALIGN_WEIGHT: 0.14, COHESION_WEIGHT: 0.2,
-            WALL_MARGIN: 22, WALL_FORCE: 0.5, PREDATOR_REPEL_DIST: 58,
+            SEPARATION_WEIGHT: 0.5, ALIGN_WEIGHT: 0.4, COHESION_WEIGHT: 0.2,
+            WALL_MARGIN: 10, WALL_FORCE: 1.0, PREDATOR_REPEL_DIST: 58,
             PREDATOR_REPEL_STRENGTH: 0.5, SUCTION_STRENGTH: 0.5,
             MAX_FISH_SPEED: 2.43, FISH_DRAG: 0.982, CENTROID_DAMPING: 0.96,
             BASE_ACCELERATION: 0.46, BASE_MAX_SPEED: 2.64, TURN_RATE_BASE: 0.18,
             GROWTH_BASE: 0.055, GROWTH_RANDOM: 0.03, EXPLOSION_AREA_FRACTION: 0.98,
             FISH_TRAIL_MAX: 6, FISH_TRAIL_OPACITY: 0.22, PREDATOR_GLOW_BASE: 12,
             EAT_FLASH_DURATION: 180, FLING_BOUNCE_MIN: 1, FLING_BOUNCE_MAX: 3,
-            FLING_ENERGY_LOSS: 0.72
+            FLING_ENERGY_LOSS: 0.72,
+            CLICK_EXPLOSION_RADIUS: 130,
+            CLICK_EXPLOSION_STRENGTH: 8.25,
+            CLICK_EXPLOSION_FALLOFF: 0.00,
+            CLICK_EXPLOSION_DURATION: 300
           };
           for (const [k, v] of Object.entries(defaults)) window.setSimParam(k, v);
         };
